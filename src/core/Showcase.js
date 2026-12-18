@@ -23,6 +23,7 @@ export function parseParams(search = window.location.search) {
     weather: str('weather', null),          // e.g. clear|cloudy|storm — environment may honour
     size: num('size', 1024),
     debug: num('debug', 0) === 1,
+    impdebug: num('impdebug', 0),          // props: imposter introspection modes (props/README.md "azimuth ring")
     noui: num('noui', 0) === 1,
     animalModel: str('animalModel', null), // test-only: map species to asset fixtures, e.g. zebra:fox (animals/gltfpool.js)
     mission: str('mission', null),         // Wave P3: park starts this mission after the demo builds
