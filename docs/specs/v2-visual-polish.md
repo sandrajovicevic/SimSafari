@@ -12,6 +12,30 @@ rAF-to-rAF medians, never `perf.frameMs`).** SwiftShader 0 console errors everyw
 
 ## 1. Terrain colour & water edge (terrain)
 
+**SHIPPED 2026-12-18.** Both items fixed in the layer bakes (`terrain/textures.js`), bake-time
+constants only — no shader change, no added draws (plains 24, river 37–38, game overview 378,
+byte-stable), 0 console errors everywhere.
+
+* **Laterite red**: the DIRT layer (procedural fallback AND the photo re-tint anchor) was authored
+  grey-tan with a cool drift — measured sRGB R/G **1.13–1.18** at control-defined patch cells across
+  four views (plains 141/120/99; savannah far 120/106/78). Re-authored to laterite red sized through
+  the MEASURED matrix→screen transfer (power law, exponent ≈0.28 close / ≈0.13 far; anchor = the
+  Poly Haven source palette sRGB 148/115/78 R/G 1.29): landed **1.18 → 1.32 close, 1.13 → 1.20
+  far, 1.13–1.14 → 1.27–1.29 river, R/B 1.30–1.42 → 1.46–1.64**. Locality proven: same-code
+  captures byte-identical (p90 0.0/255); dirt cells moved median +9.3/255; off-patch movers are
+  the slope-dirt class + halos (same layer by design). First push (2.4 linear) was measured,
+  found to undershoot through ACES's shoulder, and re-sized — the full A/B is on record.
+  Residual on record: far view desaturates ~0.12 below close through ACES/mip (distance-graded
+  saturation = V3 candidate, not bundled).
+* **Water-edge ripples**: the SAND bake had meanTilt 27° but ZERO band coherence (−0.02) — all
+  pebble speckle, so the strength-only theory was measured and discarded BEFORE shipping.
+  Rebalanced shares (ripple 0.28→0.40 dominant, pebble 0.4→0.22, fine 0.12→0.06, lf 0.30→0.22,
+  warp 0.6→0.25, strength 0.05→0.08): **bandAuto −0.02 → +0.209, meanTilt 27.3° → 33.2°**, other
+  layers byte-identical; the river-preset margin shows parallel ridge banding (was featureless
+  tan). At the preset's 130 m the readable scale is the B-tile's 2 m bands, as designed.
+
+The original two review-flagged open items this part chased:
+
 Two review-flagged open items in one module:
 
 * **Laterite reads mauve-brown from altitude** (open since 2026-10-02): the bare-patch albedo
