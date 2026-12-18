@@ -409,7 +409,8 @@ function buildImposters() {
       // geometry is per-VARIANT now: it carries the aYaw instanced attribute this variant's group writes
       v.imposter = {
         ...baked,
-        mat: withScorch(imposterMaterial(S.ctx, baked.texture, kind + vi, baked.top, baked.topExtent, baked.crownY, baked.width, baked.sideN, baked.topN, baked), 'imp'),
+        // ?impdebug=N → imposter introspection modes on any container (props/README.md "Azimuth ring")
+        mat: withScorch(imposterMaterial(S.ctx, baked.texture, kind + vi, baked.top, baked.topExtent, baked.crownY, baked.width, baked.sideN, baked.topN, baked, S.ctx.params?.impdebug || 0), 'imp'),
         geo: imposterGeometry(),
         refHeight: v.height,
       };
@@ -720,6 +721,7 @@ function pack(cx, cz) {
         group = (d < 90 || variant.lodParts.length === 1) ? variant.groups[0] : variant.groups[1];
       }
       if (!group) continue;
+      let yaw = 0;
       if (group === variant.imposterGroup) {
         const s = it.scale;
         _pos.set(it.x, it.y, it.z);
@@ -729,7 +731,7 @@ function pack(cx, cz) {
         // width scale stays positive)
         _scl.set(variant.imposter.width * s, variant.imposter.height * s, 1);
         _mtx.compose(_pos, _quat, _scl);
-        group.write(_mtx, it.rotY);
+        yaw = it.rotY;
       } else {
         _pos.set(it.x, it.y, it.z);
         _euler.set(it.tiltX, it.rotY, it.tiltZ, 'YXZ');
@@ -737,7 +739,13 @@ function pack(cx, cz) {
         _scl.set(it.scale, it.scale, it.scale);
         _mtx.compose(_pos, _quat, _scl);
       }
-      group.write(_mtx);
+      // ONE write per instance (groups without aYaw ignore the yaw argument). 2026-10-12: the ring
+      // commit left a second write inside the imposter branch, so every far tree took two slots —
+      // drawn twice (its yawed ring view overlaid with the yaw-0 one), the groups pinned at
+      // capacity, and every tree past 65 % of a variant's list silently dropped by write()'s cap
+      // check (game overview: 210 of 771 far trees missing). The instance audit that catches this
+      // is in props/README.md ("azimuth ring").
+      group.write(_mtx, yaw);
     }
     for (const v of sp.variants) {
       for (const g of v.groups) { if (g) { g.finish(); if (g.count) groups += g.meshes.length; } }

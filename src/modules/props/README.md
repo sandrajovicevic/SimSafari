@@ -376,23 +376,90 @@ The horizon-ring repetition tell ("every distant tree is the same cut-out") trac
 the billboard group wrote an identity rotation, discarding each tree's actual random `rotY` — 9
 variants × mirror was the entire distant-silhouette set. `bakeImposter` now also renders a
 **4-view azimuth ring** (0/45/90/135°, albedo + normal each) into a strip atlas with an 8 px
-edge-extended gutter (read back once → DataTextures, so mip chains never bleed across tiles), and
-the imposter materials pick the view per instance: `aYaw` (new instanced attribute; geometry is
-per-variant now since attributes live on geometry) + the camera's bearing to the tree select the
-tile; azimuths past 180° map onto the same views with a mirrored U. The crown card rotates its
-top-bake image by the same yaw (exactly valid for a top view: image right = +x, up = −z), and the
-baked world-space crown normal rotates with it. The shadow depth twin runs the identical selection
-through `twoViewVertex` — the one place the selection lives, so colour and depth cannot diverge;
-in the shadow pass the "view" is the sun, as before.
+edge-extended gutter (tile 112 + 2×8 = stride 128 → 512×128 at high/medium; the low tier's tile 56
+gives 288×72, NPOT — no backend has ever shown a difference between the two), and the imposter
+materials pick the view per instance: `aYaw` (new instanced attribute; geometry is per-variant now
+since attributes live on geometry) + the camera's bearing to the tree select the tile; azimuths
+past 180° map onto the same views with a mirrored U. The crown card rotates its top-bake image by
+the same yaw (exactly valid for a top view: image right = +x, up = −z), and the baked world-space
+crown normal rotates with it. The shadow depth twin runs the identical selection through
+`twoViewVertex` — the one place the selection lives, so colour and depth cannot diverge; in the
+shadow pass the "view" is the sun, as before.
 
-Measured (real GPU + SwiftShader): draws **byte-identical** across overview 14 h/17 h, a 330 m mid
-view and night (379/381/464/381 before and after); ready-time deltas within load noise (8 extra
-small renders per variant); zero page errors on both backends. Vision A/B, neutral prompts:
-BEFORE "exact clones… 8-10 identical copies of the same 2-3 tree shapes… 'clone stamp' effect" →
-AFTER "no single 'stamp' silhouette… crowns rotated at differing angles… individuals within a
-species rather than clones"; 330 m "no smearing, doubling, clipping, or color fringing"; night
-"correctly dark… no emissive halos". Full reasoning for the scoped-down design (why a ring + yaw
-beats a full 8×2 octahedral grid) in `docs/specs/v1-visual-wins.md` §3.
+**Review fixes (2026-12-18, #37 verifier re-check).** The first ring commit shipped two bugs that
+my own verification missed; both are fixed, and the checks that would have caught them are now
+written down here.
+
+* **The ring tiles were upside-down on screen** (`blitTile`). It copied readback row `y` to atlas
+  row `atlasH − 1 − (y + gutter)` on the assumption "readback is bottom-up; DataTexture rows
+  top-down". Wrong for a `DataTexture`: with `flipY = false`, GL's row 0 is `v = 0`, the bottom —
+  the SAME convention as `readRenderTargetPixels` — so rows map 1:1. Every distant tree rendered
+  head-first: flat crown lying on the ground, trunk and branches pointing up — the verifier's
+  "spiky, crownless skeletons". It survived every atlas check because a top-down dump of the bytes
+  shows perfectly upright trees (the verifier's "every view contains a full crown" was true), and
+  all nine mip-0 FNV-1a hashes matched ours. **Crown-above-trunk test** (props overview, 14 h,
+  high: project each leafy imposter's side card, count foliage pixels — green-dominant, dark — in
+  the top vs bottom half of its centre column; cards ≥ 14 px with ≥ 12 foliage px): reviewed head
+  **86 % of 803 cards had their foliage below the midline** (acacia 89 %, median top-share 0.06);
+  fixed **27 % of 469, median top-share 0.60** (acacia 7 %, median 0.97 — the remaining share is
+  fever trees in overlapping riverine thickets, where neighbours' crowns fill a card's column at
+  every height).
+* **`pack()` wrote every imposter twice.** The ring commit added `group.write(_mtx, it.rotY)`
+  inside the imposter branch but left the original unconditional `group.write(_mtx)` after it, so
+  each far tree took two slots (its yawed ring view overlaid with the yaw-0 one), six of nine
+  imposter groups sat pinned at capacity, and `write()`'s cap check silently dropped every tree
+  past ~65 % of a variant's list. Game overview, 14 h: **487 → 720 far trees drawn** once fixed —
+  **233 of 720 (32 %) were missing**, reading as natural sparsity. Now one write per instance
+  (`group.write(_mtx, yaw)`; groups without `aYaw` ignore the argument). **Instance audit**:
+  instances == unique positions in every `*-imposter` mesh, none at `instanceMatrix.count`.
+
+Two lessons, both mine. (1) Draw calls cannot see instance bugs — the count is per mesh — so the
+V1 "draws byte-identical" gate was blind to both; audit instances and look at the pixels. (2) My
+first response to the blocker was wrong twice over: I declared "no repro" from a treeline metric
+that only counted green-biased pixels (blind to brown branch skeletons), then blamed SwiftShader's
+mip generation and shipped a power-of-two atlas plus a CPU mip chain with an alpha coverage floor.
+The measured alpha erosion behind that theory is real — a box-filtered acacia ring drops to a
+median alpha of 112/255 at L3 with 48 % of texels under the 0.42 alphaTest, 64/64 % at L4 (fever
+and dead worse), so leaves thin out at distance while solid branches survive — but it is the same
+behaviour the single-view side card always had and it was not the blocker; the CPU chain and floor
+are reverted. If distance thinning is ever judged a problem it is a candidate for its own change,
+with its own before/after.
+
+The V1 vision A/B below was taken on the flipped build: its variety conclusion stands (variety
+does not depend on orientation) but orientation was never checked. Measured on the fixed build
+(SwiftShader): draws unchanged (props overview 160, game overview 379), zero console errors on
+every props preset, both tiers and the night captures.
+
+**`?impdebug=N`** (URL param → `ctx.params.impdebug`, passed through `imposterMaterial`; use
+`node tools/screenshot.mjs --module props --preset overview --tod 14 --quality high --extra
+"&impdebug=N"`) — introspection modes, shared by the colour material and the depth twin (shadows
+follow what the colour path shows). Mode 1 alone shows the flip at a glance.
+
+| N | What it forces / reads |
+|---|---|
+| 0 | off (normal render) |
+| 1 | side card only (crown weight 0) — every distant tree should stand crown-up on its trunk |
+| 2 | crown card only (side weight 0) — flat discs, no trunks |
+| 3 | ring view 0, un-mirrored — bypasses the bearing/yaw/mirror UV path entirely |
+| 4 | false-colour the computed `vRingUv` on side-card pixels |
+| 5 | R = dithered card weight, G = card kind (0 side / 1 crown) |
+| 6 | R = `aKind`, G/B = cos/sin `aYaw` — a flat read means the attributes are not bound |
+| 7 | greyscale the **sampled alpha at the chosen mip** (alphaTest is 0.42 — anything dark there discards) |
+
+Modes 4–7 are lit like the scene (read in daylight) and disable the dithered fade so nothing is
+dithered away. After any change to the ring: run 1 + the standard overview capture, and the
+instance audit above. A `--eval` that throws does NOT fail `screenshot.mjs` — it reports
+`OK … errors=0` and stores the error in `evalError`; always read `evalResult`.
+
+V1 measurements (real GPU + SwiftShader, taken before the review fixes): draws **byte-identical**
+across overview 14 h/17 h, a 330 m mid view and night (379/381/464/381 before and after);
+ready-time deltas within load noise (8 extra small renders per variant); zero page errors on both
+backends. Vision A/B, neutral prompts: BEFORE "exact clones… 8-10 identical copies of the same
+2-3 tree shapes… 'clone stamp' effect" → AFTER "no single 'stamp' silhouette… crowns rotated at
+differing angles… individuals within a species rather than clones"; 330 m "no smearing, doubling,
+clipping, or color fringing"; night "correctly dark… no emissive halos". Full reasoning for the
+scoped-down design (why a ring + yaw beats a full 8×2 octahedral grid) in
+`docs/specs/v1-visual-wins.md` §3.
 
 ## Salt-lick meshes (Wave P5, 2026-10-01)
 
