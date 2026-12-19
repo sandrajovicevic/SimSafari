@@ -53,6 +53,24 @@ added.
 
 ## 2. Emissive escape + bloom verification debt (effects)
 
+**SHIPPED 2026-12-19, premise honestly rescoped.** The code read found the section's named content does
+not exist: animals have no emissive/glint materials at all (grep: zero hits) and fire is regular chain
+content through `ParticlesPass` (no `toneMapped` involved). The finding's real payload was the overlay
+class — tools' cursors/previews (`toneMapped: false`). Root cause measured: three r185 only tone-maps
+material shaders when rendering to the CANVAS, so through the pipeline the flag is inert and OutputPass
+ACES's everything with `exposure/0.6` — the tools ring cursor's authored mint 0x7dffb0 read
+**sRGB 251/255/252 at 21.5 h (exposure 12)** vs 129/239/160 on the direct fallback: a 258/255 wash.
+Fix: `core Materials.withToneMapEscape` — overlay colour ÷ (exposure/0.6) while the chain is on, so
+`final = ACES(authored)`, time-of-day-invariant; pipeline writes the two shared uniforms per frame and
+clears the flag when off (direct path bit-unchanged). Opted in by tools' six overlay materials; animals'
+contact shadows deliberately not (dark-by-design; the mechanism can only brighten). Measured after:
+**night 124/203/152 through the chain vs 109/220/152 direct (Δ32/255, was 258)**; day reads the mint
+while the direct path clips to white (pre-existing direct artifact, documented); draws unchanged (96),
+0 errors. **Bloom debt closed:** `setBloomMode('unreal')` captured at 17.5 h (212 draws) and night
+(221) — wider softer sun halo than the mip chain, lamp blooms compose cleanly at night, 0 errors; 'mip'
+stays the default. The original section text follows:
+
+
 * **`toneMapped: false` materials are still tone-mapped by `OutputPass`** (found 2026-09-25):
   anything routed around tone mapping inside the chain (animals' eye glints, possibly fire
   emitters) gets ACES'd anyway. Root-cause the bypass (likely needs a luminance-escape uniform in
@@ -67,6 +85,16 @@ documented, aliasing gate + grey-card re-run green (OutputPass touched), SwiftSh
 
 ## 3. Wind gusts (props, small core request)
 
+**SHIPPED 2026-12-19.** `Materials.withWind` gained a shared slow breathing envelope `uGustEnv`
+(0.55–1.0 over ~half a minute, two incommensurate sines, one scalar advanced in place — ZERO
+allocations) and a per-group `phase` (tree bark/leaf −1.7; grass stays the reference 0), so the field
+has calm and gusty stretches and tree crowns lag the grass instead of phase-locking. Verified with a
+discriminator pair at the SAME travelling-wave phase (forced envelope 0.55 vs 1.0, same seed/camera,
+`props/grass`): **23.7 % of grass pixels move measurably (6.5 % strongly)** — attributable to the
+envelope alone; the vision pair reads near-vertical blades vs a full lean. No new draws, no
+per-instance uniforms. Core change = one integrator commit. The original section text follows:
+
+
 One shared wind source drives grass and trees with no gust variation (`withWind` off the same
 clock) — both Known-gaps-listed. Add a slow gust layer (1–2 octaves of low-frequency noise in the
 existing wind uniform block, decorrelated per material group: grass, foliage, particles) so the
@@ -78,6 +106,18 @@ blade lean visibly varies between frames at the same camera), wall-clock parity 
 EMA), SwiftShader 0 errors.
 
 ## 4. Night aerial perspective (environment, cross-module read)
+
+**RE-VERIFIED 2026-12-19 — NO CHANGE NEEDED; premise's base number was stale.** The "~24 %" base came
+from the round-9 context; round 9b's moonlit fog colour (which landed after that measurement) already
+did this part's work. Measured on the current tree: far/near ground luma at game overview 21.5 h =
+**0.806** (sky-masked, horizon-detected instrument) vs this spec's 0.35 target — 2.3x over. The
+magnified far band reads legible: river traceable as a lighter ribbon vs darker grass (~2x segment
+contrast), tree clusters distinct, escarpment moonlit; far-band high-pass 1.91 night vs 4.56 day is
+natural moonlight contrast. Instrument lesson on record: the section's flat "bottom-third vs mid band"
+split does not isolate distance at this camera pitch (sky lands in the mid band) — it measured 1.27,
+which is why the ground-only instrument was built before any verdict. No code shipped; residual
+(darkest far clusters lose internal detail) is a V3 candidate. The original section text follows:
+
 
 The round-9 night floor "cannot reach `overview-21.5`'s bottom" — the far ground at night reads as
 a flat unreadable band while the near field is moonlit. Add aerial-perspective consistency: the
