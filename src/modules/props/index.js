@@ -189,8 +189,8 @@ function barkMaterial(name, set, extra = {}) {
     envMapIntensity: 0.7, normalScale: new THREE.Vector2(1.4, 1.4), ...extra,
   });
   m.userData.cacheKeyExtra = 'bark:' + name;
-  // V2 part 3: per-group gust phases — grass leads the gust, tree crowns lag it (their tiny strength
-  // + frequency already reads slower; the phase offset decorrelates the envelope clocks too)
+  // V2 part 3: per-group gust phases — grass leads the gust, tree crowns lag it (travelling wave
+  // only; the lull/gust envelope is shared by all wind materials)
   S.ctx.materials.withWind(m, { strength: 0.0035, pivotY: 2.2, frequency: 0.55, phase: -1.7 });
   return withScorch(m, 'bark');
 }

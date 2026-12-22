@@ -9,7 +9,7 @@ export class Materials {
       uWindSpeed: { value: 1.2 },
       uWindStrength: { value: 1 },
       // V2 part 3 gust layer (see update): a slow breathing envelope over the wind, shared by
-      // every wind material, decorrelated per material group by each caller's own phase offset.
+      // every wind material (one lull for the whole field; only the travelling wave takes a per-group phase).
       uGustEnv: { value: 1 },
       uGustPhase: { value: 0 },
       // V2 part 2 tone-escape (see withToneMapEscape): the effects pipeline's per-frame exposure
@@ -50,8 +50,8 @@ export class Materials {
   /**
    * Inject wind sway. Vertices above `pivotY` (object space) sway proportional to (y - pivotY)^2.
    * Works with instancing. strength in metres at 1 m height under uWindStrength 1 (typical grass 0.35, tree 0.02).
-   * `phase` (V2 part 3) offsets this material's travelling-wave and envelope phase from the other
-   * wind groups, so grass and tree crowns breathe on decorrelated clocks instead of pulsing together.
+   * `phase` (V2 part 3) offsets this material's travelling wave from the other wind groups, so grass and
+   * tree crowns do not sway in step. The slow envelope (uGustEnv) is shared: a lull is a lull everywhere.
    */
   withWind(material, { strength = 0.3, pivotY = 0, frequency = 1, phase = 0 } = {}) {
     const uni = this.uniforms;
@@ -77,7 +77,7 @@ uniform float uGustEnv; uniform float uGustPhase;`)
   float gust = sin(ph) * 0.6 + sin(ph * 2.31 + 1.3) * 0.3 + sin(ph * 5.7 + wp.x * 0.37) * 0.1;
   // V2 part 3: the travelling 3-octave wave rides a slow breathing envelope (uGustEnv,
   // 0.55..1.0 over ~half a minute, shared by all wind materials) so the field has calm and
-  // gusty stretches; each material's uGustPhase decorrelates the group clocks.
+  // gusty stretches; uGustPhase offsets only the travelling wave between material groups.
   float sway = gust * uSway * uWindStrength * uGustEnv * hh * hh;
   transformed.xz += uWindDir * sway;
 }`);

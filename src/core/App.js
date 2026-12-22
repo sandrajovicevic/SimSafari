@@ -189,6 +189,7 @@ export class App {
         // A broken post-process chain must not kill the game: fall back to direct render.
         this.log.error('[core] render function threw; disabling custom render fn', err);
         this._renderFn = null;
+        this.materials.uniforms.uToneEscape.value = 0;   // the chain that set it is gone
         this.renderer.render(this.scene, this.camera);
       }
       this.perf.endFrame();

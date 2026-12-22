@@ -241,6 +241,20 @@ A-tile's 26 cm period; at the preset's 130 m only the B-tile's 2 m bands resolve
 intended readable scale. Draws/tris byte-stable on every preset (plains 24/730476, river 37–38,
 game overview 378).
 
+### V2 part 1 follow-up (2026-12-22): what of the above still stands
+
+* **Laterite hue corrected.** The V2 palette (hi 0.360/0.121/0.075) fixed the mauve but landed on coral pink:
+  green and blue ended up nearly equal on screen. The palette is now hi 0.335/0.153/0.062, lo 0.140/0.062/0.025
+  (G/B about 2.5), which reads rust-orange both at the `plains` close view and from the overview. The numbers in
+  the section above describe the superseded palette.
+* **Ripples reverted.** The stronger SAND ripple raised band coherence but turned the river banks into
+  corrugated slabs at the `river` preset. SAND is back to its pre-V2 recipe; review item #3 (ripples hard to
+  read from the river preset) is open again.
+* **Soft patch edges at range.** Biome weights are near-binary on the 2 m grid, so every patch ended in a
+  one-pixel cut-out edge from altitude. `tCtl0/tCtl1` now carry mips, and between 120 and 500 m the splat fades
+  to the coarser weights and from height blending to plain weight blending. The apron fades the same way, so the
+  world border still matches. Views under 120 m are unaffected.
+
 ## Close-range detail normals (Wave V1 §2, 2026-10-08)
 
 Two GPU-generated tileables (`buildDetailNormals`, textures.js — 512² hardware / 256² software GL,
@@ -315,7 +329,7 @@ branch bumped — see the V1 §2 section above).
   brightness stayed at its daytime level all night. It now also scales with a daylight factor `uDay`
   (1 by day, 0.08 at night). Verified: `terrain-night-21_5.png` and `game-overview-21_5.png` show dark
   water with a faint sky reflection, lamps the brightest points; `terrain-river-auto.png` (9 h)
-  unchanged. Still open from the same review: illegible ripples (#3, see below).
+  unchanged. Still open from the same review: illegible ripples (#3, see the V2 part 1 follow-up).
 
 * **Escarpment fluted-column motif broken up, 2026-09-25** (critic r4 #2: uniform, equal-width
   vertical grooves the full length of the ridge). Root cause: `flute`/`flute2` in `generate.js` fed

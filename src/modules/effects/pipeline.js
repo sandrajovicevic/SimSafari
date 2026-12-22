@@ -558,6 +558,7 @@ export class Pipeline {
   }
 
   _destroy() {
+    this.matUniforms.uToneEscape.value = 0;   // no chain, nothing to escape: a direct render must see authored colours
     if (!this._composer) return;
     for (const p of this._composer.passes) { try { p.dispose?.(); } catch { /* ignore */ } }
     this._composer.dispose();

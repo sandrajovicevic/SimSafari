@@ -12,6 +12,10 @@ rAF-to-rAF medians, never `perf.frameMs`).** SwiftShader 0 console errors everyw
 
 ## 1. Terrain colour & water edge (terrain)
 
+**AMENDED 2026-12-22.** Two of the results below were reversed after looking at the captures: the laterite
+palette read coral pink (hue corrected to rust-orange), and the SAND ripple change turned the river banks into
+corrugated slabs (reverted, item open again). See the follow-up in `src/modules/terrain/README.md`.
+
 **SHIPPED 2026-12-18.** Both items fixed in the layer bakes (`terrain/textures.js`), bake-time
 constants only — no shader change, no added draws (plains 24, river 37–38, game overview 378,
 byte-stable), 0 console errors everywhere.
