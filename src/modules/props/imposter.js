@@ -347,6 +347,15 @@ varying float vYawC; varying float vYawS;
   vTopUv = vec2( vYawC * pc.x - vYawS * pc.y, vYawS * pc.x + vYawC * pc.y ) + 0.5;`);
 }
 
+const IMP_FIX = /* glsl */ `// Mips of the bakes average leaf colour with transparent black: alpha falls to the texel's coverage and rgb
+// falls with it, so far crowns lost leaves to the alpha test and went dark. impFix undoes both: divide
+// rgb by coverage, then lift alpha with the mip level so the crown keeps its silhouette.
+vec4 impFix( vec4 c, vec2 px ) {
+  vec2 dx = dFdx( px ), dy = dFdy( px );
+  float lod = max( 0.0, 0.5 * log2( max( max( dot( dx, dx ), dot( dy, dy ) ), 1e-8 ) ) );
+  return vec4( c.rgb / max( c.a, 0.2 ), c.a * ( 1.0 + 0.3 * lod ) );
+}`;
+
 function billboardVertex(shader) {
   // Cylindrical billboard. The instance matrix stays a plain translate+scale so three's own
   // project_vertex / worldpos_vertex / shadowmap_vertex chunks keep working: we only pre-rotate
@@ -396,7 +405,7 @@ export function imposterMaterial(ctx, texture, key, top = null, topExtent = 1, c
   });
   mat.userData.cacheKeyExtra = 'imposter:' + key;
   const lit = !!(top && nSide && topN);
-  mat.customProgramCacheKey = () => (top ? (lit ? (ring ? 'imposter-ring-lit' : 'imposter-2view-lit') : 'imposter-2view') : 'imposter');
+  mat.customProgramCacheKey = () => (top ? (lit ? (ring ? 'imposter-ring-lit-v2' : 'imposter-2view-lit-v2') : 'imposter-2view-v2') : 'imposter');
   if (top) mat.defines = { ...(mat.defines || {}), IMPOSTER_2VIEW: '' };
   if (lit) mat.defines.IMPOSTER_LIT = '';
   const uTop = { value: top }, uTopExt = { value: topExtent }, uCrownY = { value: crownY }, uW = { value: bakedW };
@@ -415,9 +424,11 @@ export function imposterMaterial(ctx, texture, key, top = null, topExtent = 1, c
       twoViewVertex(shader, ring);
       const sideUv = ring ? 'vRingUv' : 'vMapUv';
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uTop; uniform sampler2D uSideN; uniform sampler2D uTopN; uniform float uImpDebug; varying float vKind; varying float vW; varying vec2 vTopUv; varying vec3 vRightW; varying float vMir; varying vec2 vRingUv; varying float vYawC; varying float vYawS;`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uTop; uniform sampler2D uSideN; uniform sampler2D uTopN; uniform float uImpDebug; varying float vKind; varying float vW; varying vec2 vTopUv; varying vec3 vRightW; varying float vMir; varying vec2 vRingUv; varying float vYawC; varying float vYawS;
+${IMP_FIX}`)
         .replace('#include <map_fragment>', `
-  vec4 sampledDiffuseColor = vKind > 0.5 ? texture2D( uTop, vTopUv ) : texture2D( map, ${sideUv} );
+  vec4 sampledDiffuseColor = vKind > 0.5 ? impFix( texture2D( uTop, vTopUv ), vTopUv * vec2( textureSize( uTop, 0 ) ) )
+                                      : impFix( texture2D( map, ${sideUv} ), ${sideUv} * vec2( textureSize( map, 0 ) ) );
   diffuseColor *= sampledDiffuseColor;
 #ifdef IMPOSTER_LIT
   vec4 impN = vKind > 0.5 ? texture2D( uTopN, vTopUv ) : texture2D( uSideN, ${sideUv} );
@@ -464,7 +475,7 @@ export function imposterMaterial(ctx, texture, key, top = null, topExtent = 1, c
   // customDepthMaterial and turns castShadow on.
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.42, side: THREE.DoubleSide });
   if (top) depth.defines = { IMPOSTER_2VIEW: '' };
-  depth.customProgramCacheKey = () => (top ? (ring ? 'imposter-depth-ring' : 'imposter-depth-2view') : 'imposter-depth');
+  depth.customProgramCacheKey = () => (top ? (ring ? 'imposter-depth-ring-v2' : 'imposter-depth-2view-v2') : 'imposter-depth');
   depth.onBeforeCompile = (shader) => {
     if (top) {
       shader.uniforms.uTop = uTop; shader.uniforms.uTopExt = uTopExt; shader.uniforms.uCrownY = uCrownY; shader.uniforms.uW = uW;
@@ -473,9 +484,11 @@ export function imposterMaterial(ctx, texture, key, top = null, topExtent = 1, c
       twoViewVertex(shader, ring);
       const sideUv = ring ? 'vRingUv' : 'vMapUv';
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uTop; uniform float uImpDebug; varying float vKind; varying float vW; varying vec2 vTopUv; varying vec2 vRingUv;`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uTop; uniform float uImpDebug; varying float vKind; varying float vW; varying vec2 vTopUv; varying vec2 vRingUv;
+${IMP_FIX}`)
         .replace('#include <map_fragment>', `
-  vec4 sampledDiffuseColor = vKind > 0.5 ? texture2D( uTop, vTopUv ) : texture2D( map, ${sideUv} );
+  vec4 sampledDiffuseColor = vKind > 0.5 ? impFix( texture2D( uTop, vTopUv ), vTopUv * vec2( textureSize( uTop, 0 ) ) )
+                                      : impFix( texture2D( map, ${sideUv} ), ${sideUv} * vec2( textureSize( map, 0 ) ) );
   diffuseColor *= sampledDiffuseColor;
   float ign = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
   if ( uImpDebug < 3.5 && ign > vW ) diffuseColor.a = 0.0;`);

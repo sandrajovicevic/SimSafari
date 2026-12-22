@@ -15,6 +15,18 @@ re-measured numbers. **Budgets: no part may add draws; part 2 is expected to RED
 wall-clock medians within +0.5 ms per part (never `perf.frameMs`); SwiftShader 0 console errors
 everywhere.**
 
+## Status (2026-12-22)
+
+| Part | Outcome |
+|---|---|
+| 1a. Multi-frequency triplanar rock | **Built, measured, not shipped.** A 1.6 m luminance grain on slopes made no visible difference on the kopje at 60 m; V1's detail normals already carry that band. Not worth 3 extra fetches per slope pixel. |
+| 1b. Distance-graded saturation | **Dropped.** It was sized against V2's coral palette. With the corrected hue, far and close laterite read as one colour. |
+| 2. Grass triangle reclaim | **Shipped**: LOD0 blades 4 -> 3 segments, no visible change at the `grass` preset, 3.49 M -> 3.36 M there. The ~3.6 M game-overview target is not met by this alone; `lod1Keep` was left untouched. |
+| 3. Imposter distance solidity | **Shipped**, as a shader correction instead of a CPU mip chain: see "Distant crowns" in `src/modules/props/README.md`. |
+| 4. Night far-cluster detail | **Open.** Part 3 also removes a darkening of far crowns, so re-measure before changing anything. |
+
+No real-GPU timing was taken for this wave: the captures are SwiftShader only.
+
 ## 1. Terrain depth (terrain): multi-frequency triplanar rock + distance-graded saturation
 
 Two items, one module, both shader-side (cache key bump follows the v12 line):

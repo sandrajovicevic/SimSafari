@@ -474,6 +474,14 @@ grass, block reads as a weathered man-made block rather than a rock, no z-fighti
 0 console errors, 165 draws / 3.89 M tris for the whole staged frame). Spec bar was "readable at
 30–80 m, ≤ 2 draw calls" — met.
 
+## Distant crowns: coverage-corrected imposter mips (V3, 2026-12-22)
+
+The bakes are cleared to transparent black, so each mip level averages leaf colour with black: alpha falls to
+the texel's coverage and rgb falls with it. Far crowns therefore lost leaves to the 0.42 alpha test and went
+dark. `impFix` (`imposter.js`) divides rgb by coverage and lifts alpha by 30 % per mip level, in the colour
+material and its shadow twin alike. At `props/overview` distant crowns are fuller and thin dead trees no
+longer break into dots. Draw calls are unchanged.
+
 ## Known gaps (honest)
 
 * **Imposters have one silhouette per view → fixed per-tree (V1 §3, 2026-10-08).** The overview crowns shade as volumes and cast a shadow

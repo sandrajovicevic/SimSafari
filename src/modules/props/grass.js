@@ -144,7 +144,7 @@ export class GrassField {
     const rng = ctx.rng.fork('grass-geo');
     const geos = [
       // mat sizes solved for equal coverage at each ring's density — see the QUALITY comment
-      buildTuft(rng, { blades: 5, segments: 4, height: 1.0, width: 0.034, lean: 0.40, spread: 0.13, mat: 0.332 }),
+      buildTuft(rng, { blades: 5, segments: 3, height: 1.0, width: 0.034, lean: 0.40, spread: 0.13, mat: 0.332 }),
       buildTuft(rng, { blades: 4, segments: 2, height: 1.0, width: 0.062, lean: 0.34, spread: 0.11, mat: 0.319 }),
       buildTuft(rng, { blades: 2, segments: 1, height: 1.0, width: 0.090, lean: 0.26, spread: 0.06, mat: 0.516 }),
     ];
