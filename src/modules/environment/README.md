@@ -334,3 +334,16 @@ Before/after: `tools/shots/blind-game-close-21_5.png` → `game-close-21_5-pause
   brighter-than-overcast inversion is fixed. Not yet fully tuned: storm's ~147 is still a little
   *above* overcast's ~129, so storm doesn't yet read as unambiguously darker than plain overcast,
   only no longer inverted. See Known gaps.
+
+## Night aerial perspective re-verified (V2 part 4, 2026-12-19 — no change needed)
+
+The V2 spec scoped this part from the round-9 note "the floor cannot reach overview-21.5's bottom"
+(base "~24 %"). Re-verified on the current tree after round 9b's fog colour landed: the far/near
+ground luma ratio at game overview 21.5 h measures **0.806** (sky-masked, horizon-detected
+instrument; far = top 40 % of the visible ground band, near = bottom 40 %) against the spec's 0.35
+target, and the flat bottom-third/mid ratio is 1.27. The magnified far band reads legible — river
+traceable as a lighter ribbon against darker grass (segment contrast ~2x, column stdev 3.86), tree
+clusters as distinct masses, the escarpment moonlit; far-band high-pass energy 1.91 by night vs 4.56
+by day is natural moonlight contrast, not missing detail. The 0.35 target is already exceeded, so no
+fog-density change shipped. Residual on record: the darkest far clusters lose internal detail at
+~13/255 — a V3 candidate if anyone wants it, not this wave.

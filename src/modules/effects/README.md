@@ -455,13 +455,18 @@ this yard.
 * **Grain (0.02 amplitude) and SMAA were not independently visually isolated** this round — grain is
   sub-pixel at 960×540 screenshot size, and the default AA at every tier is FXAA (SMAA is implemented
   and reachable via `setAA('smaa')` but not exercised by any shipped preset).
-* **`UnrealBloomPass` mode (`setBloomMode('unreal')`) is implemented but not screenshotted** — every
-  preset here uses the default `mip` bloom (7 draws vs three's ~13).
+* **`UnrealBloomPass` mode (`setBloomMode('unreal')`) — observed 2026-12-19** (V2 part 2b): captured at
+  `effects/overview` 17.5 h (212 draws) and `effects/night` (221 draws). Wider, softer sun halo than the
+  mip chain by day; lamp blooms compose cleanly at night — no smearing or halos, 0 errors on both.
+  'mip' stays the default; the "implemented but never observed" gap is closed.
 * **Pipeline is 14 extra draws, 2 over the original ≤12 spec** — spent on the round bloom kernel.
-* **`toneMapped: false` materials are still tone-mapped by `OutputPass`** (found 2026-09-25: animals'
-  contact shadows and tools' cursor/road-preview overlays). The chain cannot honour per-material
-  `toneMapped`; those overlays render slightly differently with the pipeline on vs off. Not visibly wrong in
-  the shots checked, not fixed.
+* **`toneMapped: false` through the pipeline — fixed 2026-12-19** (V2 part 2a, section below): three
+  only tone-maps material shaders when rendering to the CANVAS, so through this chain the per-material
+  flag is inert and `OutputPass` ACES's everything with `exposure/0.6` — at night the tools ring cursor's
+  authored mint read 251/255/252. Overlay materials now cancel the full ACES input scale
+  (`Materials.withToneMapEscape`). Animals' contact shadows stay un-escaped: they are dark by design and
+  the wash mechanism can only brighten toward white, so the residual per-frame difference there is
+  nil-to-negligible and was never the visible bug.
 * **Night shift is luminance-driven, not physically scotopic** — a tuned look, verified at 21.5 h in two
   game views only.
 * **No LOD** beyond what `frustumCulled = false` on the particle mesh already forces; the pipeline's
@@ -481,3 +486,28 @@ A/B on that preset (warmth 0 / 0.18 / 0.35) showed the grade carried about a thi
 is the low sun and its forward in-scatter, which stays. 0.18 keeps the warm mood while whites, the pool
 and the canopy hold their own colour. `savannah/hero` (17.4 h, sun behind camera) is visually unchanged;
 noon is unaffected (neutral sun → tint ≈ 1).
+
+## V2 part 2: overlay tone escape (2026-12-19, spec docs/specs/v2-visual-polish.md §2)
+
+`toneMapped: false` is a CANVAS-path contract: three r185 only tone-maps inside material shaders when
+rendering to `null` render target (`WebGLProgram` params: `currentRenderTarget === null`), so through this
+pipeline every material — the flag included — renders linear into the scene RT and `OutputPass` ACES's
+the whole buffer with `toneMappingExposure / 0.6`. At night (exposure 12) that pushed the tools ring
+cursor's authored mint `0x7dffb0` ×20 into ACES's shoulder: measured **sRGB 251/255/252** through the
+chain vs **129/239/160** on the direct fallback path — a 258/255 channel wash, the finding the
+2026-09-25 gaps entry circled.
+
+The escape (`core/Materials.withToneMapEscape`, opted into by tools' six overlay materials): divide the
+overlay's diffuse by the FULL ACES input scale `exposure/0.6` while the pipeline is on, so
+`final = ACES(authored)` — the exposure cancels and the overlay is time-of-day-invariant; the pipeline
+writes the two shared uniforms every frame and clears the escape flag when it is off, so the direct
+path is bit-unchanged. Measured after: night **124/203/152 through the chain vs 109/220/152 direct**
+(channel delta 32/255; the residue is ACES's own tone curve on the mint plus the additive-over-scene
+term — a curve, not a wash); day reads 194/221/190 through the chain while the DIRECT path clips to
+white (additive over a bright scene saturates before tone mapping — a pre-existing direct-fallback
+artifact, now the visibly worse path, as it should be). A/B eval: `tools/terrain` preset, same page,
+pipeline toggled in-frame (`v2-p2b-cursor-{day,night}.json`); 0 errors, draws unchanged (96).
+
+Scope note, on record: the spec's original wording ("fire emitters, animals' eye glints") named content
+that does not exist — animals have no emissive/glint materials and fire is regular chain content through
+`ParticlesPass` (no `toneMapped` involved). The finding's real payload was the overlay class above.
