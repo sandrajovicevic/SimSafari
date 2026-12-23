@@ -46,7 +46,10 @@ export function keepCoverage(mat, lift = 0.35) {
 #ifdef USE_MAP
   { vec2 cp = vMapUv * vec2( textureSize( map, 0 ) ); vec2 cdx = dFdx( cp ), cdy = dFdy( cp );
     float ca = dot( cdx, cdx ), cb = dot( cdy, cdy );   // squared footprint; the sampler is 4x anisotropic
-    diffuseColor.a *= 1.0 + ${lift.toFixed(2)} * max( 0.0, 0.5 * log2( max( max( min( ca, cb ), max( ca, cb ) / 16.0 ), 1e-8 ) ) ); }
+    diffuseColor.a *= 1.0 + ${lift.toFixed(2)} * max( 0.0, 0.5 * log2( max( max( min( ca, cb ), max( ca, cb ) / 16.0 ), 1e-8 ) ) );
+    // a card seen edge-on is a hard line, not a plant: fade it out over the last ~10 degrees
+    vec3 cn = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+    diffuseColor.a *= smoothstep( 0.03, 0.17, abs( dot( cn, normalize( vViewPosition ) ) ) ); }
 #endif`);
   };
   mat.userData.cacheKeyExtra = (mat.userData.cacheKeyExtra || '') + '+cov' + lift;
