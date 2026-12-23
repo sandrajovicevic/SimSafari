@@ -399,7 +399,38 @@ vec4 shade(vec2 uv){
   };
   const tAlb = make(albData, 'buildings-albedo-array');
   const tNrm = make(nrmData, 'buildings-normal-array');
-  return { tAlb, tNrm, size, layers: n, dispose() { tAlb.dispose(); tNrm.dispose(); } };
+  return { tAlb, tNrm, albData, nrmData, size, layers: n, dispose() { tAlb.dispose(); tNrm.dispose(); } };
+}
+
+// Scanned surfaces laid over the procedural layers (docs/ASSETS.md, tools/pack-textures.mjs). `turn` lays
+// the image on its side: boards and pole grain run along u in this module's UVs, along v in the scans.
+const PHOTO = [
+  { layer: 'thatch' }, { layer: 'timber', turn: true }, { layer: 'pole', turn: true },
+  { layer: 'stone' }, { layer: 'plaster' }, { layer: 'iron' },
+];
+
+/** Overwrite array layers with photo scans; a missing file leaves its procedural layer in place. */
+export async function applyPhotoLayers(ctx, arrays) {
+  const { size, albData, nrmData } = arrays;
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  const bytes = (img) => { g.drawImage(img, 0, 0, size, size); return g.getImageData(0, 0, size, size).data; };
+  const sets = await Promise.all(PHOTO.map((p) => Promise.all(['color', 'surface'].map((k) => ctx.assets.texture(`textures/polyhaven-surfaces/${p.layer}-${k}.jpg`, { srgb: k === 'color' })))));
+  let done = 0;
+  sets.forEach(([col, surf], i) => {
+    if (!col?.image || !surf?.image) return;
+    const { layer, turn } = PHOTO[i], base = LAYER[layer] * size * size * 4;
+    const C = bytes(col.image), N = bytes(surf.image);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const o = base + (y * size + x) * 4;                       // array row 0 is v = 0, image row 0 is the top
+      const q = turn ? ((size - 1 - x) * size + y) * 4 : ((size - 1 - y) * size + x) * 4;
+      albData[o] = C[q]; albData[o + 1] = C[q + 1]; albData[o + 2] = C[q + 2];   // metalness (alpha) stays
+      nrmData[o] = turn ? N[q + 1] : N[q]; nrmData[o + 1] = turn ? N[q] : N[q + 1]; nrmData[o + 2] = N[q + 2]; nrmData[o + 3] = 255;
+    }
+    done++;
+  });
+  if (done) { arrays.tAlb.needsUpdate = true; arrays.tNrm.needsUpdate = true; }
+  return done;
 }
 
 /** Park-name sign face: carved pale lettering routed into a dark stained board. */

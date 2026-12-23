@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { KIND_IDS, KINDS } from './kinds.js';
 import { VehicleKit } from './VehicleKit.js';
+import { loadVehicleModels } from './models.js';
 import { resolveGraph, disposeFallback, getEdge, getNode, edgesOf } from './graph.js';
 import { createVehicle, updateVehicle } from './vehicle.js';
 import { startTour as startTourImpl, stepTours } from './tours.js';
@@ -167,7 +168,9 @@ export default {
     ctx.scene.add(group);
     densityRng = ctx.rng.fork('density');
     try {
-      kit = new VehicleKit(ctx, group);
+      let models = null;
+      try { models = await loadVehicleModels(ctx, KIND_IDS); } catch (err) { ctx.log.warn('[traffic] vehicle models unavailable; procedural bodies kept', err); }
+      kit = new VehicleKit(ctx, group, models);
       graph = resolveGraph(ctx);
     } catch (err) {
       ctx.log.error('[traffic] init failed building vehicle kit/graph', err);

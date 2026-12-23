@@ -183,6 +183,13 @@ frame** — terrain's chunked splat mesh and props' instanced trees/grass accoun
 majority of both; they are those modules' budgets, not this one's (ARCHITECTURE.md §7 sets terrain's
 soft cap at 64 draw calls and props' at 400, against a 1500 total).
 
+## Photo surfaces (2026-12-23)
+
+`applyPhotoLayers()` lays Poly Haven scans (CC0) over six of the ten layers — thatch, timber, pole, stone,
+plaster, iron — keeping one draw call per building type. Timber and pole scans are turned 90° because grain
+runs along u here. A missing file leaves the procedural layer. Canvas, concrete, reed and steel stay
+procedural. Packed by `tools/pack-textures.mjs`.
+
 ## Known gaps
 
 * **Stray rail geometry — fixed 2026-09-25 (critic r4 major).** Root cause was not mis-ordered call-site
@@ -212,7 +219,7 @@ soft cap at 64 draw calls and props' at 400, against a 1500 total).
   the diagonal). No warnings fired across any of the 16 catalogue types after the fix.
 * **Terrace sits low in the terrain** (slab top 0.12 m, grass pokes through near the pool), **close-range
   surfaces read as programmer art** (grid paving, flat white plaster, smooth grey posts) and **thatch
-  reads as uniform stacked slats** — all critic r4, open.
+  reads as uniform stacked slats** — all critic r4; improved by the 2026-12-23 scans, not re-scored.
 
 * **`findSite()` cannot always give every building perfectly flat ground.** The showcase's dense
   `canPlace()` slope check (9 points across each footprint, pre-flatten) occasionally still rejects

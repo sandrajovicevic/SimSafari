@@ -5,6 +5,7 @@
 // Shapes are driven from a crown surface  y(r) = H - crownDepth * (r / crownR)^p, so the umbrella-thorn acacia
 // really is flat-topped: every branch is grown toward a target point ON that surface.
 import * as THREE from 'three';
+import { remapCards } from './cards.js';
 
 // ---------------------------------------------------------------------------------------------------------
 // small geometry accumulator
@@ -37,29 +38,6 @@ function frame(dx, dy, dz, u, v) {
   u.set(ax ? 1 : 0, ax ? 0 : 1, 0).cross(_a.set(dx, dy, dz)).normalize();
   if (!Number.isFinite(u.x) || u.lengthSq() < 1e-6) u.set(1, 0, 0);
   v.copy(_a).cross(u).normalize();
-}
-
-/** Tapered tube from p0 (radius r0) to p1 (radius r1). `sides` adapts to radius outside. */
-function tube(buf, p0, r0, p1, r1, sides, vScale, v0) {
-  const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
-  const len = Math.hypot(dx, dy, dz) || 1e-4;
-  const ux = dx / len, uy = dy / len, uz = dz / len;
-  frame(ux, uy, uz, _b, _c);
-  const v1 = v0 + len / vScale;
-  const base = buf.count;
-  for (let i = 0; i <= sides; i++) {
-    const a = (i / sides) * Math.PI * 2;
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const nx = _b.x * ca + _c.x * sa, ny = _b.y * ca + _c.y * sa, nz = _b.z * ca + _c.z * sa;
-    const u = i / sides;
-    buf.vert(p0[0] + nx * r0, p0[1] + ny * r0, p0[2] + nz * r0, nx, ny, nz, u, v0);
-    buf.vert(p1[0] + nx * r1, p1[1] + ny * r1, p1[2] + nz * r1, nx, ny, nz, u, v1);
-  }
-  for (let i = 0; i < sides; i++) {
-    const a = base + i * 2, b = a + 1, c = a + 2, d = a + 3;
-    buf.quad(a, c, d, b);
-  }
-  return v1;
 }
 
 /**
@@ -181,14 +159,96 @@ function sidesFor(r, lod) {
   return 4;
 }
 
+const _key = (p) => p[0].toFixed(4) + ',' + p[1].toFixed(4) + ',' + p[2].toFixed(4);
+
+/**
+ * Bark tubes. The skeleton is a bag of straight segments; drawing each as its own cylinder left a kink and
+ * a texture seam at every joint. Segments are chained instead: at each node the thickest child continues
+ * its parent's tube, the others start inside it, and LOD0 bends each chain along a Catmull-Rom curve.
+ * The trunk flares at the ground. u wraps a whole number of times around the branch and v advances in the
+ * same scale, so bark keeps its proportions on thick and thin wood.
+ */
 export function bakeBark(skel, { lod = 0, maxDepth = 99, vScale = 1.4 } = {}) {
   const buf = new MeshBuf();
-  for (const s of skel.segs) {
-    if (s.depth > maxDepth) continue;
-    const sides = sidesFor(Math.max(s.r0, s.r1), lod);
-    tube(buf, s.p0, s.r0, s.p1, s.r1, sides, vScale, 0);
+  const segs = skel.segs.filter((s) => s.depth <= maxDepth);
+  const from = new Map();
+  for (const s of segs) { const k = _key(s.p0); if (!from.has(k)) from.set(k, []); from.get(k).push(s); }
+  const used = new Set();
+  const heads = [];
+  const ends = new Set(segs.map((s) => _key(s.p1)));
+  for (const s of segs) if (!ends.has(_key(s.p0))) heads.push([s, null]);
+  while (heads.length) {
+    const [head, parent] = heads.pop();
+    if (used.has(head)) continue;
+    const chain = [head]; used.add(head);
+    for (let cur = head; ;) {
+      const kids = (from.get(_key(cur.p1)) || []).filter((k) => !used.has(k));
+      if (!kids.length) break;
+      kids.sort((x, y) => y.r0 - x.r0);
+      for (let i = 1; i < kids.length; i++) heads.push([kids[i], cur]);
+      used.add(kids[0]); chain.push(kids[0]); cur = kids[0];
+    }
+    chainTube(buf, chain, parent, lod, vScale);
   }
   return buf.geometry();
+}
+
+function chainTube(buf, chain, parent, lod, vScale) {
+  // control points + radii
+  const cp = [chain[0].p0], cr = [chain[0].r0];
+  for (const s of chain) { cp.push(s.p1); cr.push(s.r1); }
+  const n = cp.length, at = (i) => cp[Math.max(0, Math.min(n - 1, i))];
+  const trunk = chain[0].depth < 0;
+  const pts = [], rad = [];
+  for (let i = 0; i < n - 1; i++) {
+    const thick = Math.max(cr[i], cr[i + 1]);
+    const sub = lod > 0 ? 1 : thick > 0.10 ? 3 : thick > 0.045 ? 2 : 1;
+    const p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    // a side branch leaves its parent along the parent's own direction, then curves away
+    const p0 = i === 0 && parent ? [p1[0] * 2 - (p1[0] + p2[0] + parent.p1[0] - parent.p0[0]) / 2, p1[1] * 2 - (p1[1] + p2[1] + parent.p1[1] - parent.p0[1]) / 2, p1[2] * 2 - (p1[2] + p2[2] + parent.p1[2] - parent.p0[2]) / 2] : at(i - 1);
+    for (let k = 0; k < sub; k++) {
+      const t = k / sub, t2 = t * t, t3 = t2 * t;
+      const w0 = -0.5 * t3 + t2 - 0.5 * t, w1 = 1.5 * t3 - 2.5 * t2 + 1, w2 = -1.5 * t3 + 2 * t2 + 0.5 * t, w3 = 0.5 * t3 - 0.5 * t2;
+      pts.push([p0[0] * w0 + p1[0] * w1 + p2[0] * w2 + p3[0] * w3, p0[1] * w0 + p1[1] * w1 + p2[1] * w2 + p3[1] * w3, p0[2] * w0 + p1[2] * w1 + p2[2] * w2 + p3[2] * w3]);
+      rad.push(cr[i] + (cr[i + 1] - cr[i]) * t);
+    }
+  }
+  pts.push(cp[n - 1]); rad.push(cr[n - 1]);
+  if (trunk) {
+    // root flare: one extra ring just above the ground, base ring 1.5x wide
+    const r = rad[0], b = pts[0], q = pts[1], h = Math.min(0.5, (q[1] - b[1]) * 0.5) / Math.max(0.01, q[1] - b[1]);
+    pts.splice(1, 0, [b[0] + (q[0] - b[0]) * h, b[1] + (q[1] - b[1]) * h, b[2] + (q[2] - b[2]) * h]);
+    rad.splice(1, 0, r * 1.05); rad[0] = r * 1.5;
+  }
+  const m = pts.length;
+  const rMax = Math.max(...rad);
+  const sides = sidesFor(trunk ? chain[0].r0 : rMax, lod);
+  const uRep = Math.max(1, Math.round((2 * Math.PI * chain[0].r0) / (vScale * 0.75)));
+  let v = 0;
+  const base = buf.count;
+  for (let i = 0; i < m; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(m - 1, i + 1)], p = pts[i];
+    let dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+    if (i === 0) frame(dx, dy, dz, _b, _c);
+    else { // parallel transport: carry the previous ring's axis, so the bark never twists between rings
+      const d = _b.x * dx + _b.y * dy + _b.z * dz;
+      _b.set(_b.x - dx * d, _b.y - dy * d, _b.z - dz * d).normalize();
+      _c.set(dx, dy, dz).cross(_b).normalize();
+      const q = pts[i - 1];
+      v += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) * 0.45 * uRep / (Math.PI * Math.max(0.05, rad[i] + rad[i - 1]));   // 0.45: bark stretched lengthwise, so its repeat does not band the limb
+    }
+    for (let k = 0; k <= sides; k++) {
+      const an = (k / sides) * Math.PI * 2, ca = Math.cos(an), sa = Math.sin(an);
+      const nx = _b.x * ca + _c.x * sa, ny = _b.y * ca + _c.y * sa, nz = _b.z * ca + _c.z * sa;
+      buf.vert(p[0] + nx * rad[i], p[1] + ny * rad[i], p[2] + nz * rad[i], nx, ny, nz, (k / sides) * uRep, v);
+    }
+  }
+  const st = sides + 1;
+  for (let i = 0; i < m - 1; i++) for (let k = 0; k < sides; k++) {
+    const a = base + i * st + k;
+    buf.quad(a, a + 1, a + st + 1, a + st);
+  }
 }
 
 /**
@@ -250,6 +310,10 @@ export function bakeLeafDisc(skel, rng, plan) {
     }
     // near the top of the shell cards lie flat (crisp level roof); deeper down they stand up so the
     // canopy still has body when the camera is at eye level
+    if (plan.airy) { // photo sprays: mostly tipped 20-60 degrees, so no card is a line from the side or a disc from above
+      push(cx, cy, cz, plan.size * rng.range(0.7, 1.3) * 0.5, 1, rng.range(0.25, 1.15));
+      continue;
+    }
     const horizontal = t < 0.45 ? rng.float() < 0.86 : rng.float() < (plan.tiltBias ?? 0.5);
     const tilt = horizontal ? rng.range(0, 0.34) : rng.range(0.62, 1.5708);
     const j = plan.sizeJitter ?? 0.32;
@@ -403,7 +467,7 @@ export function mergeGeom(a, b) {
  * kind: 'acacia' | 'fever' | 'baobab' | 'dead'
  * Returns { kind, height, crownR, lods: [{ bark, leaf }, ...] }
  */
-export function buildTreeVariant(kind, rng) {
+export function buildTreeVariant(kind, rng, leafCells = null) {
   let skel, leafPlan0, leafPlan1;
   if (kind === 'acacia') {
     skel = acaciaSkeleton(rng);
@@ -427,7 +491,10 @@ export function buildTreeVariant(kind, rng) {
     let bark = bakeBark(skel, { lod, maxDepth: lod === 0 ? 99 : 3, vScale: kind === 'baobab' ? 3.0 : 1.4 });
     if (skel.lathe) bark = mergeGeom(bakeLatheTrunk(skel.lathe, { lod }), bark);
     const plan = lod === 0 ? leafPlan0 : leafPlan1;
-    const leaf = plan ? bakeLeafDisc(skel, rng.fork('leaf' + lod), plan) : null;
+    const lr = rng.fork('leaf' + lod);
+    // photo sprigs fill their card better than the painted leaf disc did, so fewer, larger cards do
+    const leaf = plan ? bakeLeafDisc(skel, lr, leafCells ? { ...plan, count: Math.round(plan.count * (lod ? 1.7 : 1)), roof: Math.round((plan.roof ?? plan.count * 0.16) * 0.5), size: plan.size * (lod ? 0.95 : 1.3), aspect: 1, airy: true } : plan) : null;
+    if (leaf && leafCells) remapCards(leaf, leafCells, lr);
     lods.push({ bark, leaf });
   }
   return { kind, height: skel.H, crownR: skel.crownR, trunkR: skel.trunkR, lods };

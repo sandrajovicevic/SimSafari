@@ -31,6 +31,25 @@ P1 food-web plant catalogue (`core/Plants.js`, `docs/specs/p1-food-web.md`). See
 terrain-seam and horizon-line artefacts visible in earlier rounds were `terrain`'s, not this
 module's — confirmed independently by the terrain builder and reassigned in `docs/STATUS.json`.
 
+## Photo scans (2026-12-23)
+
+Scanned plants, bark and rock from Poly Haven (CC0) replace most of the painted textures. Each piece falls
+back to its procedural version if the file is missing (`cards.js: loadCards`, `index.js: loadPhotoMaterials`).
+
+| what | how | files |
+|---|---|---|
+| grass | crossed photo cards per tuft (3 near, 2 mid/far) instead of blades + ground mats. Colour still comes from the instance tint: the atlas is normalised to a 0.25 mean and the material multiplies by 4 | `polyhaven-cards/grass.webp` |
+| wildflowers | one extra instanced draw riding on near tufts, patchy, within 48 m | `flower.webp` |
+| shrubs | four scanned bushes, 4 crossed cards near / 2 far | `bush.webp` |
+| leaves | canopy cards show scanned sprays (`SPRIG_CELLS`), tinted per species | `sprig.webp` |
+| bark | scanned bark on one continuous curved tube per branch (`trees.js: bakeBark`), root flare at the ground | `polyhaven-surfaces/bark-*` |
+| boulders | four scans at ~900 / ~140 triangles, sat nearly level because their undersides are open | `models/polyhaven-rocks/` |
+
+Rules when touching this: `keepCoverage()` lifts alpha with the mip level so thin leaves survive distance,
+measured on the axis the anisotropic sampler uses (the long axis turns edge-on cards into spikes);
+`sameNormalBothSides()` stops back faces going black. Atlases are rebuilt with `tools/plant-cards/`.
+The ground-mat coverage equation further down only applies to the procedural fallback.
+
 ## Public API (`ctx.modules.get('props')`)
 
 ```js
@@ -483,6 +502,11 @@ material and its shadow twin alike. At `props/overview` distant crowns are fulle
 longer break into dots. Draw calls are unchanged.
 
 ## Known gaps (honest)
+
+* **Photo cards, 2026-12-23.** Cards are flat: straight down, grass and shrubs thin out. Alpha-tested grass
+  costs fill rate instead of vertices; triangles fell by about a third but frame time was **not** measured on
+  a real GPU. Aloe, termite mounds and the baobab trunk shape are still procedural. The above-baseline plant
+  layer shows sour plum as a scanned Searsia, not the real species.
 
 * **Imposters have one silhouette per view → fixed per-tree (V1 §3, 2026-10-08).** The overview crowns shade as volumes and cast a shadow
   (a depth-material twin, see "Imposter shadows" below — verified at 14 h; the critic could not see it at

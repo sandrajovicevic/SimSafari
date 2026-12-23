@@ -13,6 +13,7 @@ import { PLANTS, PLANT_INDEX } from '../../core/Plants.js';
 import { growCanopy, bakeBark, bakeLeafDisc } from './trees.js';
 import { buildShrub } from './rocks.js';
 import { buildTuft } from './grass.js';
+import { grassClump, keepCoverage, sameNormalBothSides, remapCards, CARD_GAIN, SPRIG_CELLS } from './cards.js';
 
 const REBUILD_THROTTLE = 0.5; // seconds — contract: "throttled to at most once per 0.5 s"
 const CULL_DIST = 300;        // metres — hard-cut beyond this (see README known gaps: no LOD tier)
@@ -121,14 +122,16 @@ function marulaSkeleton(rng) {
  * existing generators"). Returns { assets, ownedGeo, ownedMat } — `ownedGeo`/`ownedMat` are what
  * this factory allocated itself (excludes anything borrowed from `mats`/`species`), for dispose().
  */
-export function buildPlantAssets(ctx, mats, species) {
+export function buildPlantAssets(ctx, mats, species, cards = {}) {
   const ownedGeo = [], ownedMat = [];
   const rng = ctx.rng.fork('plants-assets');
 
-  const grassGeo = buildTuft(rng.fork('grass-tuft'), { blades: 5, segments: 3, height: 1, width: 0.036, lean: 0.38, spread: 0.11, mat: 0 });
-  const grassMat = ctx.materials.standard({ color: 0xffffff, roughness: 1.0, metalness: 0, side: THREE.DoubleSide, vertexColors: true });
-  grassMat.userData.cacheKeyExtra = 'plants:grass';
+  const grassGeo = cards.grass ? grassClump(rng.fork('grass-tuft'), { n: 3, width: 0.8, lean: 0.4 }) : buildTuft(rng.fork('grass-tuft'), { blades: 5, segments: 3, height: 1, width: 0.036, lean: 0.38, spread: 0.11, mat: 0 });
+  const grassMat = ctx.materials.standard({ color: 0xffffff, roughness: 1.0, metalness: 0, side: THREE.DoubleSide, vertexColors: !cards.grass, ...(cards.grass ? { map: cards.grass, alphaTest: 0.38 } : {}) });
+  if (cards.grass) grassMat.color.setScalar(CARD_GAIN);
+  grassMat.userData.cacheKeyExtra = cards.grass ? 'plants:grass-cards' : 'plants:grass';
   ctx.materials.withWind(grassMat, { strength: 0.14, pivotY: 0.0, frequency: 1.6 });
+  if (cards.grass) keepCoverage(sameNormalBothSides(grassMat));
   ownedGeo.push(grassGeo); ownedMat.push(grassMat);
 
   const aloeGeo = buildAloeGeo(rng.fork('aloe'));
@@ -148,6 +151,11 @@ export function buildPlantAssets(ctx, mats, species) {
   const marulaBark = bakeBark(marulaSkel, { lod: 0, vScale: 1.4 });
   const marulaLeaf = bakeLeafDisc(marulaSkel, rng.fork('marula-leaf'), { count: 480, size: marulaSkel.crownR * 0.30, tiltBias: 0.45, aspect: 0.9, ragged: 0.24, snap: 0.30, roof: 46 });
   ownedGeo.push(marulaBark, marulaLeaf);
+  if (cards.sprig) { // the shared leaf materials sample the sprig atlas now
+    const broad = [SPRIG_CELLS[3], SPRIG_CELLS[0]], lr = rng.fork('leaf-cells');
+    remapCards(knobLeaf, broad, lr); remapCards(marulaLeaf, broad, lr);
+  }
+  const bush = mats.bush ? species.get('shrub')?.variants[1]?.lodParts[0][0]?.geo : null;
 
   const acaciaV = species.get('acacia')?.variants[0];
   const baobabV = species.get('baobab')?.variants[0];
@@ -155,7 +163,7 @@ export function buildPlantAssets(ctx, mats, species) {
   const assets = {
     grass: { geo: grassGeo, mat: grassMat },
     aloe: { geo: aloeGeo, mat: aloeMat },
-    sour_plum: { bark: sourPlum.stem, leaf: sourPlum.leaf, barkMat: mats.shrubStem, leafMat: mats.leafScrub },
+    sour_plum: bush ? { bark: null, leaf: bush, barkMat: null, leafMat: mats.bush } : { bark: sourPlum.stem, leaf: sourPlum.leaf, barkMat: mats.shrubStem, leafMat: mats.leafScrub },
     umbrella_thorn: { bark: acaciaV?.lodParts[0][0]?.geo, leaf: acaciaV?.lodParts[0][1]?.geo, barkMat: mats.barkAcacia, leafMat: mats.leafAcacia },
     knobthorn: { bark: knobBark, leaf: knobLeaf, barkMat: mats.barkFever, leafMat: mats.leafBroad },
     marula: { bark: marulaBark, leaf: marulaLeaf, barkMat: mats.barkBaobab, leafMat: mats.leafBroad },

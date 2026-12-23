@@ -7,6 +7,7 @@
 // InstancedMeshes (3 draw calls for the whole field). Instances fade out by shrinking toward the
 // ring edge, so there is no visible circle. Wind comes from ctx.materials.withWind.
 import * as THREE from 'three';
+import { grassClump, flowerPatch, keepCoverage, sameNormalBothSides, CARD_GAIN } from './cards.js';
 
 // LOD rings are only invisible if the GROUND-MAT COVERAGE PER SQUARE METRE is the same on both sides
 // of every boundary. That is what `mat` is solved for below, not picked by eye:
@@ -26,9 +27,13 @@ export const QUALITY = {
   low:    { r0: 24, r1: 60,  r2: 165, nearSpacing: 0.78, farSpacing: 2.8, lod1Keep: 0.70, cap: [10000, 26000, 30000] },
 };
 
+// Photo clumps cover far more ground per tuft than five blades did, so the near grid needs fewer of them.
+const CARD_SPACING = { high: 0.42, medium: 0.58, low: 0.84 };
+
 // horizontal scale applied per LOD when packing (see rebuild)
 const MUL_XZ = [1.0, 1.10, 2.4];
 
+const FLOWER_CAP = 1400, FLOWER_R = 48;
 const NEAR_CHUNK = 16;
 const FAR_CHUNK = 64;
 const STRIDE = 11;   // x,y,z, sx,sy, r,g,b, key, tilt, vegU (vegetation-grid keep threshold)
@@ -112,12 +117,15 @@ export class GrassField {
    * @param ctx module ctx
    * @param group parent THREE.Group
    * @param sample fn(x, z) → this.out = { density, height, r, g, b } (density 0 skips the candidate)
+   * @param cards photo atlases (cards.js): `grass` replaces the procedural blades, `flower` adds wildflowers
    */
-  constructor(ctx, group, sample) {
+  constructor(ctx, group, sample, cards = null) {
+    const cardTex = cards?.grass || null;
     this.ctx = ctx;
     this.group = group;
     this.sample = sample;
     this.q = QUALITY[ctx.quality] || QUALITY.high;
+    if (cardTex) this.q = { ...this.q, nearSpacing: CARD_SPACING[ctx.quality] || CARD_SPACING.high };
     this.near = new Map();     // "ix,iz" → Float32Array (stride STRIDE)
     this.far = new Map();
     this.meshes = [];
@@ -142,7 +150,11 @@ export class GrassField {
     this.veg = null;
 
     const rng = ctx.rng.fork('grass-geo');
-    const geos = [
+    const geos = cardTex ? [
+      grassClump(rng, { n: 3, width: 0.78, lean: 0.42 }),
+      grassClump(rng, { n: 2, width: 0.82, lean: 0.42 }),
+      grassClump(rng, { n: 2, width: 0.62, lean: 0.35 }),
+    ] : [
       // mat sizes solved for equal coverage at each ring's density — see the QUALITY comment
       buildTuft(rng, { blades: 5, segments: 3, height: 1.0, width: 0.034, lean: 0.40, spread: 0.13, mat: 0.332 }),
       buildTuft(rng, { blades: 4, segments: 2, height: 1.0, width: 0.062, lean: 0.34, spread: 0.11, mat: 0.319 }),
@@ -155,9 +167,11 @@ export class GrassField {
       // the whole sward shimmer like liquid metal at low sun (park-lodge golden hour). Dry grass is
       // close to a perfect diffuser; keep every specular response off the blades.
       color: 0xffffff, roughness: 1.0, metalness: 0,
-      side: THREE.DoubleSide, vertexColors: true,
+      side: THREE.DoubleSide, vertexColors: !cardTex,
+      ...(cardTex ? { map: cardTex, alphaTest: 0.38 } : {}),
     });
-    mat.userData.cacheKeyExtra = 'grass-v2';
+    if (cardTex) mat.color.setScalar(CARD_GAIN);
+    mat.userData.cacheKeyExtra = cardTex ? 'grass-cards' : 'grass-v2';
     ctx.materials.withWind(mat, { strength: 0.14, pivotY: 0.0, frequency: 1.6 });
     // DoubleSide flips the normal of every back face, so a blade seen from behind got a normal pointing
     // DOWN and rendered near-black — the up-bent normals above exist precisely to stop that. On LOD2's
@@ -174,6 +188,7 @@ export class GrassField {
   nonPerturbedNormal = normal;
 #endif`);
     };
+    if (cardTex) keepCoverage(mat);
     this.material = mat;
 
     for (let i = 0; i < 3; i++) {
@@ -190,12 +205,27 @@ export class GrassField {
       group.add(m);
       this.meshes.push(m);
     }
+    this.flowers = null;
+    if (cards?.flower) this._buildFlowers(cards.flower, rng.fork('flowers'));
+  }
+
+  /** Wildflowers riding on near-grid tufts: one extra draw call, patchy, only within ~45 m. */
+  _buildFlowers(tex, rng) {
+    const mat = this.ctx.materials.standard({ map: tex, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.4 });
+    mat.userData.cacheKeyExtra = 'flower-cards';
+    this.ctx.materials.withWind(mat, { strength: 0.35, pivotY: 0.0, frequency: 1.6 });
+    mat.color.setScalar(1.7);
+    keepCoverage(sameNormalBothSides(mat), 0.2);
+    const m = new THREE.InstancedMesh(flowerPatch(rng), mat, FLOWER_CAP);
+    m.name = 'props-flowers'; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.receiveShadow = true; m.frustumCulled = false; m.count = 0;
+    this.group.add(m); this.flowers = m; this.geos.push(m.geometry); this.flowerMat = mat;
   }
 
   get instanceCount() { return this._counts[0] + this._counts[1] + this._counts[2]; }
   get counts() { return this._counts; }
 
-  setEnabled(v) { this.enabled = v; for (const m of this.meshes) m.visible = v; }
+  setEnabled(v) { this.enabled = v; for (const m of this.meshes) m.visible = v; if (this.flowers) this.flowers.visible = v; }
 
   /** Drop cached chunks overlapping a world rect (terrain edits, roads, buildings, grazing). */
   invalidate(x0, z0, x1, z1) {
@@ -364,7 +394,8 @@ export class GrassField {
     const A = this.meshes[0].instanceMatrix.array, B = this.meshes[1].instanceMatrix.array, C = this.meshes[2].instanceMatrix.array;
     const CA = this.meshes[0].instanceColor.array, CB = this.meshes[1].instanceColor.array, CC = this.meshes[2].instanceColor.array;
     const capA = q.cap[0], capB = q.cap[1], capC = q.cap[2];
-    let nA = 0, nB = 0, nC = 0;
+    let nA = 0, nB = 0, nC = 0, nF = 0;
+    const F = this.flowers?.instanceMatrix.array;
     const vegOn = !!(this.veg && this.veg.active);
 
     const write = (M, colArr, n, p, i, mulXZ, mulY) => {
@@ -403,6 +434,16 @@ export class GrassField {
           if (d > r1) continue;
           if (vegOn && p[i + 10] >= this._vegRatio(p[i], p[i + 2])) continue;
           const key = p[i + 8];
+          if (F && d < FLOWER_R && nF < FLOWER_CAP) {
+            // ~1 tuft in 30 inside a patch; patches come from two slow sine fields, so they drift organically
+            const patch = Math.sin(p[i] * 0.091 + Math.sin(p[i + 2] * 0.043) * 2.0) * Math.sin(p[i + 2] * 0.077 + 1.3);
+            if ((key * 91.7) % 1 < 0.034 * (patch - 0.35) / 0.65) {
+              const o = nF * 16, a = p[i + 9], s = (1.1 + 0.6 * p[i + 10]) * (1 - Math.max(0, d - FLOWER_R + 10) / 10), c = Math.cos(a) * s, w = Math.sin(a) * s;
+              F[o] = c; F[o + 1] = 0; F[o + 2] = -w; F[o + 3] = 0; F[o + 4] = 0; F[o + 5] = s; F[o + 6] = 0; F[o + 7] = 0;
+              F[o + 8] = w; F[o + 9] = 0; F[o + 10] = c; F[o + 11] = 0; F[o + 12] = p[i]; F[o + 13] = p[i + 1]; F[o + 14] = p[i + 2]; F[o + 15] = 1;
+              nF++;
+            }
+          }
           // V1 §4 near-camera density ring: candidates are generated at ×1.5 (nearSpacing /√1.5);
           // inside the ring every candidate draws, beyond it a distance-ramped keep probability
           // thins back to EXACTLY today's density by 70 m, so the LOD2 handover is unchanged. At
@@ -464,6 +505,7 @@ export class GrassField {
     }
 
     this._counts = [nA, nB, nC];
+    if (F) { this.flowers.count = nF; this.flowers.instanceMatrix.needsUpdate = true; }
     const counts = [nA, nB, nC];
     for (let i = 0; i < 3; i++) {
       const m = this.meshes[i];
@@ -527,6 +569,7 @@ export class GrassField {
     for (const m of this.meshes) { m.removeFromParent(); m.dispose?.(); }
     for (const g of this.geos) g.dispose();
     this.ctx.materials.untrack(this.material);
+    if (this.flowers) { this.flowers.removeFromParent(); this.flowers.dispose(); this.ctx.materials.untrack(this.flowerMat); this.flowerMat.dispose(); this.flowers = null; }
     this.material.dispose();
     this.meshes.length = 0;
     this.near.clear(); this.far.clear();

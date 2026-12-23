@@ -1,0 +1,22 @@
+<!doctype html><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script><body><script type="module">
+// Renders a scatter of scanned plant parts, unlit, orthographic from the side → straight-alpha RGBA pixels.
+import * as T from 'three';import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const R=new T.WebGLRenderer({antialias:false,alpha:true,preserveDrawingBuffer:true});R.outputColorSpace=T.SRGBColorSpace;const cache={};
+const tex=(u)=>new Promise((ok,no)=>new T.TextureLoader().load(u,ok,undefined,no));
+window.bake=async(job)=>{ // {src, tex?, alpha, items:[{n,x,z,s,yaw,pitch,roll,y}], w,h, W,H, y0, azimuth, top}
+ const key=job.src;const g=cache[key]||(cache[key]=await new GLTFLoader().loadAsync('/ph/'+job.src+'/'+job.src+'.gltf'));
+ const dif=await tex('/ph/'+job.src+'/'+(job.tex||'Diffuse.jpg'));dif.colorSpace=T.SRGBColorSpace;dif.flipY=false;dif.wrapS=dif.wrapT=T.RepeatWrapping;dif.anisotropy=8;
+ let al=null;if(job.alpha){al=await tex('/ph/'+job.src+'/'+job.alpha);al.flipY=false;al.wrapS=al.wrapT=T.RepeatWrapping}
+ const mat=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{m:{value:dif},a:{value:al},ua:{value:al?1:0},H:{value:job.h}},vertexShader:'varying vec2 u;varying vec3 n;varying float y;void main(){u=uv;n=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);y=w.y;gl_Position=projectionMatrix*viewMatrix*w;}',
+ fragmentShader:'uniform sampler2D m;uniform sampler2D a;uniform float ua;uniform float H;varying vec2 u;varying vec3 n;varying float y;void main(){float al=ua>.5?texture2D(a,u).r:1.;if(al<.4)discard;vec3 c=texture2D(m,u).rgb;float occ='+(job.occ||'1.0')+';float sh=mix(.78,1.12,.5+.5*abs(n.y))*occ;gl_FragColor=vec4(c*sh,1.);\n#include <colorspace_fragment>\n}'});
+ g.scene.updateMatrixWorld(true);const nodes=g.scene.children;
+ const s=new T.Scene();
+ for(const it of job.items){const c=(typeof it.n==='string'?nodes.find(o=>o.name.includes(it.n)):nodes[it.n%nodes.length]).clone(true);c.position.set(0,0,0);c.updateMatrixWorld(true);c.traverse(o=>{if(o.isMesh)o.material=mat});const o=new T.Group();o.add(c);o.rotation.set(it.pitch||0,it.yaw||0,it.roll||0,'YXZ');o.scale.setScalar(it.s||1);o.position.set(it.x||0,it.y||0,it.z||0);s.add(o)}
+ const SS=3,W=job.W*SS,H=job.H*SS;const cam=new T.OrthographicCamera(-job.w/2,job.w/2,job.h,0,-20,20);
+ if(job.top){cam.top=job.h/2;cam.bottom=-job.h/2;cam.updateProjectionMatrix();cam.position.set(0,5,0);cam.up.set(0,0,-1);cam.lookAt(0,0,0)}else{cam.position.set(Math.sin(job.az||0),job.y0||0,Math.cos(job.az||0)).multiplyScalar(1);cam.position.y=job.y0||0;cam.lookAt(0,job.y0||0,0)}
+ R.setPixelRatio(1);R.setSize(W,H);R.setClearColor(0,0);R.render(s,cam);const gl=R.getContext(),px=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,px);
+ // box downsample with coverage, straight alpha, flipped to image order
+ const out=new Uint8Array(job.W*job.H*4);const L=(c)=>Math.pow(c/255,2.2);
+ for(let y=0;y<job.H;y++)for(let x=0;x<job.W;x++){let r=0,gg=0,b=0,n=0;for(let j=0;j<SS;j++)for(let i=0;i<SS;i++){const k=((y*SS+j)*W+x*SS+i)*4;if(px[k+3]>127){r+=L(px[k]);gg+=L(px[k+1]);b+=L(px[k+2]);n++}}const q=((job.H-1-y)*job.W+x)*4;if(n){out[q]=Math.pow(r/n,1/2.2)*255;out[q+1]=Math.pow(gg/n,1/2.2)*255;out[q+2]=Math.pow(b/n,1/2.2)*255;out[q+3]=n/(SS*SS)*255}}
+ let bin='';for(let i=0;i<out.length;i+=32768)bin+=String.fromCharCode.apply(null,out.subarray(i,i+32768));return btoa(bin)};window.ok=1;
+</script>

@@ -15,6 +15,8 @@ const SPIN_AXIS = new THREE.Vector3(1, 0, 0);
 // (see the non-spare branch below); a spare mounted flush against the tailgate needs its face normal
 // turned to point along the body's Z instead — a rotation about Y, not Z.
 const SPARE_TILT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+// authored wheels have one dished face; on the other side of the car the wheel is turned round
+const FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const ONE = new THREE.Vector3(1, 1, 1);
 
 // module-level scratch, reused serially within one poseVehicle()/updateVehicle() call — never held
@@ -277,8 +279,10 @@ export function poseVehicle(ctx, kit, graph, v) {
       _spareScale.set(model.wheelW * 0.6, model.wheelR, model.wheelR);
       _mat.compose(_tmpV, _wheelQ, _spareScale);
     } else {
-      _spinQ.setFromAxisAngle(SPIN_AXIS, v._wheelRot);
-      _wheelQ.copy(v._quat).multiply(_spinQ);
+      _spinQ.setFromAxisAngle(SPIN_AXIS, m.flip ? -v._wheelRot : v._wheelRot);
+      _wheelQ.copy(v._quat);
+      if (m.flip) _wheelQ.multiply(FLIP);
+      _wheelQ.multiply(_spinQ);
       _wheelScale.set(model.wheelW, model.wheelR, model.wheelR);
       _mat.compose(_tmpV, _wheelQ, _wheelScale);
     }

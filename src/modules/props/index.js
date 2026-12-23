@@ -12,6 +12,7 @@ import * as TEX from './textures.js';
 import { buildTreeVariant } from './trees.js';
 import { buildBoulder, buildTermiteMound, buildLog, buildShrub } from './rocks.js';
 import { GrassField } from './grass.js';
+import { loadCards, keepCoverage, sameNormalBothSides, cardStar, CARD_GAIN, SPRIG_CELLS, BUSHES } from './cards.js';
 import { bakeImposter, imposterMaterial, imposterGeometry } from './imposter.js';
 import { buildPlantAssets, VegetationLayer } from './plants.js';
 import { PLANTS, PLANT_INDEX } from '../../core/Plants.js';
@@ -273,6 +274,58 @@ function buildMaterials() {
   M.shrubStem.userData.wind.uPivot.value = 0.1;
 }
 
+// species → linear leaf tint and the sprig cells its crown uses (cards.js SPRIG_CELLS)
+const LEAF_PHOTO = {
+  leafAcacia: ['acacia', [0.0900, 0.1080, 0.0420], [0, 2]],
+  leafFever: ['fever', [0.1000, 0.1330, 0.0400], [0, 2, 3]],
+  leafBroad: ['broad', [0.0600, 0.0950, 0.0320], [3, 0]],
+};
+const BARK_PHOTO = { barkAcacia: 'bark-acacia', barkFever: 'bark-fever', barkBaobab: 'bark-baobab', barkDead: 'bark-dead' };
+const ROCKS = ['slab', 'tor', 'ledge', 'block'];
+
+/** Swap scanned bark, leaves, bushes and boulders in. Anything missing keeps its procedural version. */
+async function loadPhotoMaterials(ctx, cards) {
+  const M = S.mats;
+  await Promise.all(Object.entries(BARK_PHOTO).map(async ([k, n]) => {
+    const set = await TEX.photoSet(ctx, `textures/polyhaven-surfaces/${n}-color.jpg`, `textures/polyhaven-surfaces/${n}-surface.jpg`, null);
+    if (!set) return;
+    Object.assign(M[k], { ...set, aoMap: null, metalnessMap: null, metalness: 0, roughness: 1 });
+    M[k].needsUpdate = true;
+  }));
+  if (cards.sprig) {
+    for (const [k, [name, t]] of Object.entries(LEAF_PHOTO)) {
+      M[k].map = cards.sprig; M[k].color.setRGB(t[0] * CARD_GAIN, t[1] * CARD_GAIN, t[2] * CARD_GAIN, THREE.LinearSRGBColorSpace);
+      M[k].userData.cacheKeyExtra = 'leafcard:' + name;
+      keepCoverage(sameNormalBothSides(M[k]), 0.12); M[k].needsUpdate = true;
+    }
+  }
+  if (cards.bush) {
+    M.bush = leafMaterial('bush', cards.bush, { alphaTest: 0.4 });
+    M.bush.color.setRGB(1.15, 1.05, 0.75, THREE.LinearSRGBColorSpace);
+    M.bush.userData.wind.uSway.value = 0.018; M.bush.userData.wind.uPivot.value = 0.15;
+    keepCoverage(sameNormalBothSides(M.bush), 0.25);
+  }
+  S.rocks = (await Promise.all(ROCKS.map((n) => ctx.assets.gltf(`models/polyhaven-rocks/${n}.glb`)))).map((g, i) => {
+    const near = g?.scene.getObjectByName('near'), far = g?.scene.getObjectByName('far');
+    if (!near?.geometry || !far?.geometry) return null;
+    const m = ctx.materials.standard({ map: near.material.map, normalMap: near.material.normalMap, roughness: 0.93, metalness: 0 });
+    M['rock:' + ROCKS[i]] = m;
+    return { near: near.geometry, far: far.geometry, mat: m };
+  }).filter(Boolean);
+}
+
+/** A scanned bush as crossed photo cards. n = 4 near, 2 far; height in metres. */
+function bushGeo(rng, B, height, n) {
+  const k = height / B.h, cards = [];
+  for (let i = 0; i < n; i++) {
+    cards.push({
+      cell: B.cells[i % 2], w: B.w * k * rng.range(0.92, 1.08), h: height * (i < 2 ? 1 : rng.range(0.74, 0.9)),
+      yaw: (i * Math.PI) / n + (i % 2) * 0.12, lean: i < 2 ? 0 : rng.range(0.25, 0.5) * (i % 2 ? 1 : -1), mirror: i > 1,
+    });
+  }
+  return cardStar(cards, { up: 0.72 });
+}
+
 /** An instanced draw group: several parts (bark + leaf, stem + foliage …) sharing one instance matrix set. */
 class InstGroup {
   constructor(parts, cap, { castShadow = true, receiveShadow = true, name = 'props', yaw = false } = {}) {
@@ -315,11 +368,11 @@ class InstGroup {
     scorchTex?.dispose(); scorchTex = null; scorchVersionSeen = -1; SCORCH_UNIFORMS.uScorchOn.value = 0; for (const m of this.meshes) { m.removeFromParent(); m.dispose?.(); } this.meshes.length = 0; }
 }
 
-function makeTreeSpecies(kind, nVariants, barkMat, leafMat) {
+function makeTreeSpecies(kind, nVariants, barkMat, leafMat, leafCells = null) {
   const rngRoot = S.ctx.rng.fork('species:' + kind);
   const variants = [];
   for (let v = 0; v < nVariants; v++) {
-    const built = buildTreeVariant(kind, rngRoot.fork('v' + v));
+    const built = buildTreeVariant(kind, rngRoot.fork('v' + v), leafCells);
     variants.push({
       height: built.height, crownR: built.crownR, trunkR: built.trunkR,
       lodParts: built.lods.map((l) => [{ geo: l.bark, mat: barkMat }, l.leaf ? { geo: l.leaf, mat: leafMat } : null].filter(Boolean)),
@@ -334,12 +387,13 @@ function makePropSpecies(kind, variants) {
   return { kind, type: 'prop', variants, imposter: null, imposterGroup: null };
 }
 
-function buildSpecies() {
+function buildSpecies(cards = {}) {
   const M = S.mats;
+  const cells = (k) => (cards.sprig ? LEAF_PHOTO[k][2].map((i) => SPRIG_CELLS[i]) : null);
   const nV = S.ctx.quality === 'low' ? 2 : 3;
-  S.species.set('acacia', makeTreeSpecies('acacia', nV, M.barkAcacia, M.leafAcacia));
-  S.species.set('fever', makeTreeSpecies('fever', 2, M.barkFever, M.leafFever));
-  S.species.set('baobab', makeTreeSpecies('baobab', 2, M.barkBaobab, M.leafBroad));
+  S.species.set('acacia', makeTreeSpecies('acacia', nV, M.barkAcacia, M.leafAcacia, cells('leafAcacia')));
+  S.species.set('fever', makeTreeSpecies('fever', 2, M.barkFever, M.leafFever, cells('leafFever')));
+  S.species.set('baobab', makeTreeSpecies('baobab', 2, M.barkBaobab, M.leafBroad, cells('leafBroad')));
   S.species.set('dead', makeTreeSpecies('dead', 2, M.barkDead, null));
 
   const rng = S.ctx.rng.fork('props-geo');
@@ -348,6 +402,8 @@ function buildSpecies() {
   // boulders — four silhouettes, scaled per instance
   const boulders = [];
   for (let i = 0; i < 4; i++) {
+    const scan = S.rocks?.length ? S.rocks[i % S.rocks.length] : null;
+    if (scan) { boulders.push({ height: 1, crownR: 1, lodParts: [[{ geo: scan.near, mat: scan.mat }], [{ geo: scan.far, mat: scan.mat }]], groups: [null, null] }); continue; }
     boulders.push({
       height: 1, crownR: 1,
       lodParts: [[{ geo: buildBoulder(rng, noise, { detail: 2 }), mat: M.rock }],
@@ -360,7 +416,12 @@ function buildSpecies() {
   // thorn scrub / bushes
   const shrubs = [];
   const shrubMats = [M.leafScrub, M.leafScrubDry, M.leafBroad];
-  for (let i = 0; i < 3; i++) {
+  if (M.bush) {
+    for (const [b, h] of [[0, 1.9], [1, 1.25], [2, 1.5], [3, 0.95]]) {
+      const B = BUSHES[b];
+      shrubs.push({ height: h, crownR: (B.w / B.h) * h * 0.5, lodParts: [[{ geo: bushGeo(rng, B, h, 4), mat: M.bush }], [{ geo: bushGeo(rng, B, h, 2), mat: M.bush }]], groups: [null, null] });
+    }
+  } else for (let i = 0; i < 3; i++) {
     const hi = buildShrub(rng, { height: rng.range(0.9, 2.1), cards: 20, cardSize: 0.85, stems: 5 });
     const lo = buildShrub(rng.fork('lo' + i), { height: hi.height, cards: 7, cardSize: 1.35, stems: 2 });
     shrubs.push({
@@ -633,8 +694,10 @@ function placeItem(kind, x, z, opts = {}) {
   item.hidden = itemHidden(item);
   if (kind === 'boulder') {
     item.scale = opts.scale ?? rng.range(0.55, 3.1);
-    item.tiltX = rng.range(-0.5, 0.5); item.tiltZ = rng.range(-0.5, 0.5);
-    item.y = y - item.scale * rng.range(0.18, 0.42);
+    // scans have a flat, open underside: keep them close to level so it never shows
+    const tilt = S.rocks?.length ? 0.16 : 0.5;
+    item.tiltX = rng.range(-tilt, tilt); item.tiltZ = rng.range(-tilt, tilt);
+    item.y = y - item.scale * rng.range(0.18, 0.42) * (S.rocks?.length ? 0.6 : 1);
   } else if (kind === 'log') {
     item.tiltX = rng.range(-0.12, 0.12); item.tiltZ = rng.range(-0.10, 0.10);
     item.scale = opts.scale ?? rng.range(0.8, 1.2);
@@ -1162,12 +1225,14 @@ export default {
           S.mats.rock.needsUpdate = true;
         }
       } catch (err) { ctx.log.warn('[props] photo rock unavailable; procedural granite kept', err); }
-      buildSpecies();
+      const cards = await loadCards(ctx);
+      try { await loadPhotoMaterials(ctx, cards); } catch (err) { ctx.log.warn('[props] photo materials incomplete', err); }
+      buildSpecies(cards);
       buildImposters();
-      S.grass = new GrassField(ctx, S.group, grassSample);
+      S.grass = new GrassField(ctx, S.group, grassSample, cards);
       S.grass.veg = { grid: S.vegGrass, res: vr, cell: S.world.vegetation.cell, half: S.world.half, active: false };
       try {
-        const { assets, ownedGeo, ownedMat } = buildPlantAssets(ctx, S.mats, S.species);
+        const { assets, ownedGeo, ownedMat } = buildPlantAssets(ctx, S.mats, S.species, cards);
         S.plants = new VegetationLayer(ctx, S.group, assets);
         S.plants._ownedGeo = ownedGeo; S.plants._ownedMat = ownedMat;
       } catch (err) { ctx.log.error('[props] vegetation layer init failed', err); }
