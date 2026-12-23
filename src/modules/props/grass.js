@@ -188,7 +188,18 @@ export class GrassField {
   nonPerturbedNormal = normal;
 #endif`);
     };
-    if (cardTex) keepCoverage(mat);
+    if (cardTex) {
+      keepCoverage(mat);
+      // From high up the clumps' shaded bases average in and the field reads as a darker, cooler disc on the
+      // terrain (measured game overview 14 h: 135/120/73 vs ground 156/132/83). Lift it back with distance.
+      const near = mat.onBeforeCompile;
+      mat.onBeforeCompile = (shader, renderer) => {
+        near(shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.38, 1.24, 1.22 ), smoothstep( 60.0, 260.0, length( vViewPosition ) ) );`);
+      };
+      mat.userData.cacheKeyExtra += '+far';
+    }
     this.material = mat;
 
     for (let i = 0; i < 3; i++) {
