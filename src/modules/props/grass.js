@@ -196,7 +196,10 @@ export class GrassField {
       mat.onBeforeCompile = (shader, renderer) => {
         near(shader, renderer);
         shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.38, 1.24, 1.22 ), smoothstep( 60.0, 260.0, length( vViewPosition ) ) );`);
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.38, 1.24, 1.22 ), smoothstep( 60.0, 260.0, length( vViewPosition ) ) );`)
+          // no sheen: the cards' up-bent normals mirrored the night sky and turned the sward blue
+          .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+  reflectedLight.directSpecular *= 0.15; reflectedLight.indirectSpecular *= 0.15;`);
       };
       mat.userData.cacheKeyExtra += '+far';
     }
