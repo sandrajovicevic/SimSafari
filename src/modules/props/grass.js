@@ -121,6 +121,7 @@ export class GrassField {
    */
   constructor(ctx, group, sample, cards = null) {
     const cardTex = cards?.grass || null;
+    this.cards = !!cardTex;
     this.ctx = ctx;
     this.group = group;
     this.sample = sample;
@@ -561,6 +562,11 @@ export class GrassField {
    * stutter the critic actually measured and this amortization targets; only jumps AFTER the initial
    * view is already built (a player teleporting/panning far during an active session) get budgeted. */
   update(cx, cz, threshold = 14, forceImmediate = false) {
+    if (this.cards) {
+      // moonlight rakes in low: the up-bent cards catch ~12 % more of it than the terrain does
+      const h = this.ctx.world.time.hour, n = Math.min(1, Math.max(0, h > 12 ? h - 18.5 : 6 - h));
+      this.material.color.setRGB(CARD_GAIN * (1 - 0.12 * n), CARD_GAIN * (1 - 0.12 * n), CARD_GAIN * (1 - 0.15 * n), THREE.LinearSRGBColorSpace);
+    }
     if (!this.enabled) return false;
     const t0 = performance.now();
     const dx = cx - this.center.x, dz = cz - this.center.z;
