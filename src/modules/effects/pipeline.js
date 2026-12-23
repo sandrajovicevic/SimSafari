@@ -149,9 +149,12 @@ class ParticlesPass extends Pass {
  * this pass reprojects each pixel through its depth into the PREVIOUS frame's view-projection
  * (rig.prevViewProjection) to sample the accumulated history, clamps it into the current frame's
  * 3×3 colour box (kills ghost trails), and blends — 90 % history when valid, 0 % on rejection
- * (reprojected uv off-screen; sky capped at 80 %). The blended result is written into the next
- * history slot AND copied to the composer buffer: 2 draws. Fast movers (animals, particles) are
- * not per-object reprojected — they live on the neighbourhood clamp, per the spec. */
+ * (reprojected uv off-screen; sky capped at 80 %; ground a moving object just left). The blended result is written into the next
+ * history slot AND copied to the composer buffer: 2 draws. Movers
+ * (animals, vehicles) are not reprojected per object; their materials flag their pixels instead
+ * (core Materials.markMoving: scene alpha 0). Flagged pixels keep a short history, and pixels they
+ * have just uncovered drop theirs. Relying on the neighbourhood clamp alone left ghost trails: over
+ * grass the colour box is wide enough to accept an animal. */
 const HALTON8 = (() => {
   // Halton(2,3), 8 samples, centred (−0.5..0.5). Frozen deterministic table — no per-frame cost,
   // and the sequence is stable if the tier's sample count is ever tuned.
@@ -175,7 +178,7 @@ class TAAPass extends Pass {
     });
     this.hist = [mkRT(), mkRT()];
     this.uniforms = {
-      uCurr: { value: null }, uHist: { value: null }, uDepth: { value: null },
+      uCurr: { value: null }, uHist: { value: null }, uDepth: { value: null }, uScene: { value: sceneRT.texture },
       uCurrInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
       // blend 0.98 / gamma 2.5 (measured, V1 §1): the fixed point of the recursion needs the deep
       // blend to hold the accumulated supersample against the clamp (0.9 pinned it back to the raw
@@ -190,6 +193,7 @@ class TAAPass extends Pass {
 uniform sampler2D uCurr;
 uniform sampler2D uHist;
 uniform sampler2D uDepth;
+uniform sampler2D uScene;
 uniform mat4 uCurrInvVP;
 uniform mat4 uPrevVP;
 uniform vec2 uTexel;
@@ -219,27 +223,35 @@ void main() {
     else if (uDebug < 5.5) { gl_FragColor = vec4(texture2D(uHist, vUv).rgb, 1.0); return; }
     else { gl_FragColor = vec4(texture2D(uCurr, vUv).rgb, 1.0); return; }
   }
-  vec3 hist = texture2D(uHist, clamp(puv, 0.0, 1.0)).rgb;
+  vec4 h4 = texture2D(uHist, clamp(puv, 0.0, 1.0));   // a = 1 where last frame was static
+  vec3 hist = h4.rgb;
   // variance clipping (Salvi): clamp history to mu ± gamma*sigma of the 3×3 neighbourhood, not its
   // min/max — a min/max box pins the fixed point to the current frame's samples and the jitter never
   // integrates (measured: mean edge energy == raw, blend-insensitive). mu/gamma*sigma stays tight on
   // flats (ghost protection) and opens up on edges + shading noise (accumulation).
-  vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+  vec3 m1 = vec3(0.0), m2 = vec3(0.0); float moving = 0.0;
   for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
     vec3 c = texture2D(uCurr, vUv + vec2(float(dx), float(dy)) * uTexel).rgb;
     m1 += c; m2 += c * c;
+    moving = max(moving, 1.0 - texture2D(uScene, vUv + vec2(float(dx), float(dy)) * uTexel).a);
   }
   vec3 mu = m1 / 9.0;
   vec3 sigma = sqrt(max(m2 / 9.0 - mu * mu, vec3(0.0)));
-  hist = clamp(hist, mu - vec3(uGamma) * sigma - vec3(uSlack), mu + vec3(uGamma) * sigma + vec3(uSlack));
-  gl_FragColor = vec4(mix(curr, hist, w), 1.0);
+  float g = uGamma;
+  if (d < 0.99999) {
+    if (moving > 0.05) { w = min(w, 0.5); g = 1.0; }
+    else if (h4.a < 0.95) w = 0.0;
+  } else moving = 0.0;
+  hist = clamp(hist, mu - vec3(g) * sigma - vec3(uSlack), mu + vec3(g) * sigma + vec3(uSlack));
+  gl_FragColor = vec4(mix(curr, hist, w), 1.0 - clamp(moving, 0.0, 1.0));
 }`,
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     });
     this.fsQuad = new FullScreenQuad(this.material);
     this.copyMat = new THREE.ShaderMaterial({
       uniforms: { tMap: { value: null } }, vertexShader: VERT,
-      fragmentShader: 'uniform sampler2D tMap; varying vec2 vUv; void main() { gl_FragColor = texture2D(tMap, vUv); }',
+      // alpha 1 always: in history it means 'static' (a seed is), and the moving flag must not reach the canvas
+      fragmentShader: 'uniform sampler2D tMap; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(tMap, vUv).rgb, 1.0); }',
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     });
     this.copyQuad = new FullScreenQuad(this.copyMat);
@@ -252,6 +264,10 @@ void main() {
     this._vp.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     u.uCurrInvVP.value.copy(this._vp).invert();
     u.uPrevVP.value.copy(this.rig.prevViewProjection);
+    // camera cut (minimap jump, preset, screenshot): reprojection cannot help, start over
+    const cp = this.camera.position, cq = this.camera.quaternion;
+    if (this._cp && (cp.distanceTo(this._cp) > Math.max(8, 0.15 * (this.rig.distance || 0)) || Math.abs(cq.dot(this._cq)) < 0.98)) this._reset = true;
+    if (!this._cp) { this._cp = cp.clone(); this._cq = cq.clone(); } else { this._cp.copy(cp); this._cq.copy(cq); }
     if (this._reset) {
       this._reset = false;
       this._frames = 0;
@@ -610,6 +626,8 @@ export class Pipeline {
     return true;
   }
 
+  /** Drop the temporal history (camera cut, time jump). */
+  cutHistory() { if (this.taaPass) this.taaPass._reset = true; }
   setAA(mode) { this.aaMode = mode; this._build(); }
   setBloomMode(mode) { this.bloomParams.mode = mode === 'unreal' ? 'unreal' : 'mip'; this._build(); }
 

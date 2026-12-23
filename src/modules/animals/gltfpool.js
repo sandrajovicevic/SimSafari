@@ -15,6 +15,10 @@ import { injectSkinning } from './skin.js';
 
 const BAKE_FPS = 30;
 
+const CLIPS = { idle: 'Idle', walk: 'Walk', run: 'Run', graze: 'Eat', drink: 'Drink', rest: 'Rest' };
+const CAT_CLIPS = { idle: 'Idle', walk: 'Walk', run: 'Run', rest: 'Rest' };   // these cats sit to rest; no eat/drink clip
+function vinish(file, height, clips = CLIPS) { return { path: `models/vinish/${file}.glb`, height, yaw: 0, clips }; }
+
 /**
  * species id → authored model. `height`: target height (m) of the posed model's bounding box top
  * (overall, ears/horns included); `yaw`: extra rotation (rad) so the model faces +Z; `clips`: behaviour
@@ -22,63 +26,30 @@ const BAKE_FPS = 30;
  * registered in docs/ASSETS.md belong here; anything that fails to load falls back to procedural.
  */
 export const ASSET_SPECIES = {
-  // Gobkit (CC0): rigged, 4 clips (idle/walk/attack/dead) — no graze/run, those slots stay procedural.
-  // Stylised textured models; `tint` pulls the flat cartoon colours toward natural tones.
-  hippo: {
-    path: 'models/gobkit/Hippo.glb', height: 1.5, yaw: 0, clips: { idle: 'idle', walk: 'walk', run: 'walk' },
-    tint: { material: [0.62, 0.55, 0.5] },
-  },
-  rhino: {
-    path: 'models/gobkit/Rhino.glb', height: 1.8, yaw: 0, clips: { idle: 'idle', walk: 'walk', run: 'walk' },
-    tint: { material: [0.5, 0.56, 0.38] },
-  },
-  // Poly Pizza / Poly by Google (CC-BY 3.0): real zebra silhouette WITH the stripe texture and UVs
-  // the old Quaternius Horse_White stand-in lacked (its mesh had no UVs, so stripes were impossible —
-  // critic round 6 major). Static mesh: no rig exists for it on that source (see giraffe note below),
-  // so it translates/turns but does not articulate. `tint` pulls the map's pure-white base (1,1,1)
-  // toward zebra-off-white so the animal does not glow at distance (stripes are near-black and survive).
-  zebra: {
-    path: 'models/polypizza/Zebra.glb', height: 1.55, yaw: 0,
-    tint: { lambert2SG: [0.82, 0.81, 0.76] },
-  },
-  buffalo: {
-    path: 'models/quaternius/Bull.glb', height: 1.8, yaw: 0,
-    clips: { idle: 'Idle', walk: 'Walk', run: 'Gallop', graze: 'Eating', drink: 'Eating', rest: 'Idle_Headlow' },
-    tint: { Main: [0.05, 0.045, 0.04], Main_Light: [0.09, 0.085, 0.08], Horns: [0.28, 0.25, 0.2], Muzzle: [0.03, 0.03, 0.03], Hooves: [0.04, 0.04, 0.04] },
-  },
-  wildebeest: {
-    path: 'models/quaternius/Bull.glb', height: 1.5, yaw: 0,
-    clips: { idle: 'Idle', walk: 'Walk', run: 'Gallop', graze: 'Eating', drink: 'Eating', rest: 'Idle_Headlow' },
-    tint: { Main: [0.1, 0.095, 0.09], Main_Light: [0.13, 0.12, 0.11], Horns: [0.35, 0.32, 0.26], Muzzle: [0.05, 0.05, 0.05], Hooves: [0.05, 0.05, 0.05] },
-  },
-  impala: {
-    path: 'models/quaternius/Deer.glb', height: 1.0, yaw: 0,
-    clips: { idle: 'Idle', walk: 'Walk', run: 'Gallop', graze: 'Eating', drink: 'Eating', rest: 'Idle_Headlow' },
-    tint: { Main: [0.22, 0.13, 0.06], Main_Light: [0.42, 0.36, 0.28], Main_Dark: [0.14, 0.09, 0.05], Hooves: [0.05, 0.05, 0.05] },
-  },
-  // Poly Pizza / Google Poly (CC-BY 3.0): real species silhouettes + textures but NO rig — loadModel
-  // synthesises a one-bone identity rig so the pool renders them; they do not articulate (see README).
-  // elephant: the shipped Poly texture is a near-flat grey bake (see README "Known gaps") — skinDetail
-  // adds a procedural wrinkle-grain modulation in the fragment shader so the 12 m close shot shows skin.
-  giraffe: { path: 'models/polypizza/Giraffe.glb', height: 5.0, yaw: 0 },
-  elephant: {
-    path: 'models/polypizza/Elephant.glb', height: 3.4, yaw: 0,
-    // gain: the shipped "BaseColor" is a dark grey bake (~0.15 linear) — lifted to the hide albedo
-    // the module authors for elephants (~0.25-0.40 linear, see skin.js/README), then broken up with
-    // the procedural wrinkle-grain below so the 12 m close shot shows skin.
-    skinDetail: { scaleU: 9.0, scaleV: 3.5, strength: 0.45, gain: 1.9 },
-  },
-  lion: { path: 'models/polypizza/Lion.glb', height: 1.2, yaw: 0 },
+  // One matching set by vinish.dev (CC BY 4.0), converted by tools/convert-animals.mjs: one skinned mesh,
+  // one material, a `far` LOD, and the clips the originals lack (graze/drink/rest on the simpler rigs).
+  // Ostrich is not in the set and stays procedural.
+  elephant: vinish('elephant', 3.4),
+  giraffe: vinish('giraffe', 5.0),
+  zebra: vinish('zebra', 1.75),
+  rhino: vinish('rhino', 1.85),
+  hippo: vinish('hippo', 1.55),
+  buffalo: vinish('buffalo', 1.8),
+  wildebeest: vinish('wildebeest', 1.85),
+  impala: vinish('impala', 1.6),
+  warthog: vinish('warthog', 0.95),
+  lion: vinish('lion', 1.35),
+  cheetah: vinish('cheetah', 0.92, CAT_CLIPS),
 };
 
 /**
  * Per-variant authored models: species:variant → def, loaded in addition to ASSET_SPECIES
- * (getPool() looks up `species:variant` first, then `species`). Empty after a documented search
- * (2026-09-25, README "Authored species models"): every lion on poly.pizza is a maned male, so
- * prides currently render all-male. Drop a mane-less model here as `lion: { female: { … } }` and
- * female-spawned lions pick it up automatically.
+ * (getPool() looks up `species:variant` first, then `species`).
  */
-export const ASSET_VARIANTS = {};
+export const ASSET_VARIANTS = {
+  lion: { female: vinish('lioness', 1.1, CAT_CLIPS) },
+  impala: { female: vinish('impala-ewe', 1.12) },
+};
 
 /** Test-only fixture used by the pipeline preset; never mapped to a real species. */
 export const FIXTURES = {
@@ -266,29 +237,38 @@ export async function loadModel(ctx, def) {
     if (!gltf) return null;
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
-    const meshes = firstSkinned(scene);
-    if (!meshes.length) return bakeStatic(ctx, def, gltf);
+    const all = firstSkinned(scene);
+    if (!all.length) return bakeStatic(ctx, def, gltf);
+    // a skinned mesh named `far` on the same bones is the authored LOD for distant animals
+    const farMesh = all.find((m) => m.name === 'far') || null;
+    const meshes = all.filter((m) => m !== farMesh);
     const skeleton = meshes[0].skeleton;
     const skinMeshes = meshes.filter((m) => m.skeleton === skeleton);
     const bones = skeleton.bones, nb = bones.length;
 
     // geometry: one merged, bind-space geometry per material, skin attributes renamed for skin.js
     const geos = [], mats = [];
+    const skinPart = (g) => {
+      const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
+      if (!si || !sw) return false;
+      g.setAttribute('aBoneIndex', new THREE.Float32BufferAttribute(Float32Array.from(si.array), 4));
+      g.setAttribute('aBoneWeight', new THREE.Float32BufferAttribute(Float32Array.from(sw.array), 4));
+      g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight');
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', 'aBoneIndex', 'aBoneWeight'].includes(k)) g.deleteAttribute(k);
+      if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      if (!g.getAttribute('normal')) g.computeVertexNormals();
+      return true;
+    };
     for (const mesh of skinMeshes) {
       for (const { g, mat } of meshParts(mesh)) {
-        const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
-        if (!si || !sw) continue;
-        g.setAttribute('aBoneIndex', new THREE.Float32BufferAttribute(Float32Array.from(si.array), 4));
-        g.setAttribute('aBoneWeight', new THREE.Float32BufferAttribute(Float32Array.from(sw.array), 4));
-        g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight');
-        for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', 'aBoneIndex', 'aBoneWeight'].includes(k)) g.deleteAttribute(k);
-        if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-        if (!g.getAttribute('normal')) g.computeVertexNormals();
+        if (!skinPart(g)) continue;
         // merged meshes share mesh0's bind frame below — true for single-armature exports
         geos.push(g);
         mats.push(mat);
       }
     }
+    let far = null;
+    if (farMesh && geos.length === 1) { const [part] = meshParts(farMesh); if (skinPart(part.g)) far = part.g; }
     if (!geos.length) return null;
     const hasVertexColors = equaliseColors(geos);
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, true);
@@ -347,6 +327,7 @@ export async function loadModel(ctx, def) {
       path: def.path, nb, geometry: merged, materials: tintMaterials(def, mats), clips,
       slots: { idle: clips[idleName], walk: slot('walk'), run: slot('run') || slot('walk'), graze: slot('graze'), drink: slot('drink') || slot('graze'), rest: slot('rest') },
       len, wid, height: def.height, triangles: (merged.index ? merged.index.count : P.count) / 3,
+      far, trianglesFar: far?.index ? far.index.count / 3 : 0,
       static: false, vertexColors: hasVertexColors, skinDetail: def.skinDetail || null,
     };
   } catch (err) {
@@ -375,18 +356,19 @@ export class GltfPool {
     this.key = key; this.spec = spec; this.variant = 'default'; this.model = model;
     this.nb = model.nb; this.dims = dims;
     this.shW = model.wid * 0.5; this.shL = model.len * 0.45;
-    this.trisHi = this.trisLo = model.triangles;
-    this.geoHi = model.geometry; this.geoLo = model.geometry.clone();
+    this.trisHi = model.triangles; this.trisLo = model.trianglesFar || model.triangles;
+    this.geoHi = model.geometry; this.geoLo = model.far ? model.far.clone() : model.geometry.clone();
     this.uBones = { value: null };
     const nb = this.nb;
     this.rig = { writeIdentity: (arr, off) => { for (let i = 0; i < nb; i++) _m.identity().toArray(arr, off + i * 16); } };
     const mk = (src) => {
       const m = ctx.materials.standard({ map: src.map || null, normalMap: src.normalMap || null, color: src.color?.clone?.() || new THREE.Color(1, 1, 1), roughness: src.roughness ?? 0.85, metalness: 0, roughnessMap: src.roughnessMap || null, vertexColors: this.model.vertexColors === true });
+      if (src.normalMap && src.normalScale) m.normalScale.copy(src.normalScale);
       injectSkinning(m, this.uBones);
       // AFTER injectSkinning: injectSkinDetail wraps the skinning handler (injectSkinning assigns
       // material.onBeforeCompile directly, so an earlier wrapper would be overwritten and lost).
       if (this.model.skinDetail && src.map) injectSkinDetail(m, this.model.skinDetail);
-      return m;
+      return ctx.materials.markMoving(m);
     };
     this.material = model.materials.length > 1 ? model.materials.map(mk) : mk(model.materials[0]);
     this.depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });

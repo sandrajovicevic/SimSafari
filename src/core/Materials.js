@@ -118,6 +118,22 @@ uniform float uGustEnv; uniform float uGustPhase;`)
     return material;
   }
 
+  /**
+   * Mark a material as belonging to something that MOVES (animals, vehicles). Its pixels leave alpha 0 in the
+   * scene buffer (every other opaque surface writes 1), which the temporal anti-aliasing reads: TAA can only
+   * reproject for camera motion, so without this a walking animal drags ghost copies of itself through the
+   * grass. Costs nothing and changes no colour. Call it LAST, after any other onBeforeCompile hook.
+   */
+  markMoving(material) {
+    const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey;
+    material.onBeforeCompile = (shader, renderer) => {
+      prev?.call(material, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.0;');
+    };
+    material.customProgramCacheKey = () => (prevKey ? prevKey.call(material) : '') + '+moving';
+    return material;
+  }
+
   /** Call once per frame from core. */
   update(dt, world) {
     const u = this.uniforms;

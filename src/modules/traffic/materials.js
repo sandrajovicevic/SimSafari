@@ -50,6 +50,7 @@ export function buildMaterialLibrary(ctx) {
       vertexColors: true,
     });
     M.applyPbr(m, paint);
+    M.markMoving(m);
     m.name = `traffic-paint-${hex.toString(16)}`;
     paintCache.set(hex, m);
     return m;
@@ -86,6 +87,7 @@ export function buildMaterialLibrary(ctx) {
   const clothingMat = M.standard({ color: 0xffffff, roughness: 0.75, metalness: 0 });
   clothingMat.name = 'traffic-clothing';
 
+  for (const m of [chrome, tyreMat, rimMat, headlightMat, taillightMat, skinMat, clothingMat]) M.markMoving(m);
   return { paintMaterial, paintCache, chrome, glass, tyreMat, rimMat, headlightMat, taillightMat, skinMat, clothingMat };
 }
 

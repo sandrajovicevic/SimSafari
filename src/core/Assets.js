@@ -4,7 +4,7 @@
 // so a module can fall back to its procedural path. Results are cached per path: two modules asking
 // for the same texture share one GPU upload.
 //
-//   const gltf = await ctx.assets.gltf('models/quaternius/Deer.glb');   // { scene, animations, ... } | null
+//   const gltf = await ctx.assets.gltf('models/vinish/zebra.glb');   // { scene, animations, ... } | null
 //   const tex  = await ctx.assets.texture('textures/polyhaven/dry_ground_rocks_diff.jpg', { srgb: true, repeat: true });
 //   const env  = await ctx.assets.hdri('hdri/polyhaven/kloppenheim_06_1k.hdr');     // equirect DataTexture | null
 //   ctx.assets.stats()   // { files, bytes, failed: [path…] }

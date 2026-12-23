@@ -13,7 +13,7 @@ export const SHORTCUTS = [
 // DOM, zero per-frame cost); always appended through dom.js's null-filtering helpers, never native
 // Element.append (see STATUS 2026-09-22: native append stringifies null arguments into visible text).
 const CREDITS = [
-  'Animal models (giraffe, elephant, lion): Poly by Google, CC-BY 3.0, via poly.pizza',
+  'Animal models: vinish.dev (vinish.dev/free-3d-models), CC BY 4.0, modified',
 ];
 
 export function createSettings(root, s) {
