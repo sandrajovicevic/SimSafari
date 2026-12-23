@@ -123,11 +123,17 @@ vec3 albedo(vec2 uv, float h){
   float peb = pebbles(uv);
   float crack = crackField(uv);
   float lf = tfbm(uv, 2.0, 3, uSeed + 30.0) * 0.5 + 0.5;
-  vec3 lo = vec3(0.150, 0.076, 0.044);
-  vec3 hi = vec3(0.360, 0.200, 0.118);
+  // Laterite: rust-orange, not mauve and not coral. This layer is BOTH the procedural fallback and the
+  // per-channel re-tint anchor for the dry_ground_rocks photo that overwrites it at runtime, so these
+  // ratios drive every dirt pixel on the map (patches, cut banks, the apron). Two failure modes on
+  // record: hi 0.360/0.200/0.118 with a cool drift read mauve from altitude; hi 0.360/0.121/0.075 (V2's
+  // first pass) fixed R/G but left G/B too low, and the blue the sky fill adds back on screen turned it
+  // coral pink. Hue is what separates rust from coral, so G/B is held >= 2.3 here.
+  vec3 lo = vec3(0.140, 0.062, 0.025);
+  vec3 hi = vec3(0.335, 0.153, 0.062);
   vec3 col = mix(lo, hi, smoothstep(0.2, 0.75, h));
-  col = mix(col, col * vec3(0.88, 0.96, 1.06) + 0.03, smoothstep(0.4, 0.7, lf) * 0.45);
-  vec3 stone = mix(vec3(0.30, 0.26, 0.22), vec3(0.46, 0.40, 0.33), hash12(floor(uv * 48.0) + 3.0));
+  col = mix(col, col * vec3(1.04, 0.97, 0.84), smoothstep(0.4, 0.7, lf) * 0.45);
+  vec3 stone = mix(vec3(0.29, 0.185, 0.105), vec3(0.44, 0.285, 0.165), hash12(floor(uv * 48.0) + 3.0));
   col = mix(col, stone, smoothstep(0.2, 0.6, peb));
   col *= 1.0 - 0.24 * crack;
   col *= 0.92 + 0.16 * hash12(floor(uv * 1024.0) + uSeed);
@@ -176,6 +182,8 @@ vec3 albedo(vec2 uv, float h){
 };
 
 const SAND = {
+  // Ripple share is deliberately modest: V2 raised it (0.40, normalStrength 0.08) for band coherence and
+  // the river banks turned into corrugated slabs at the river preset, so it was put back.
   seed: 71, normalStrength: 0.05,
   height: /* glsl */ `
 float height(vec2 uv){

@@ -196,8 +196,64 @@ third of 128 m blocks now carry no patch at all, others merge into larger pans, 
 ragged. Total DIRT share is unchanged (11.83 % → 11.74 % of the map; `simulation` seeds plant
 suitability from it). The apron and the splat's 80 m border fade use the same formula in GLSL
 (different noise, same frequencies and threshold). Checked: `terrain/overview`, `terrain/plains`,
-`savannah/overview`, 0 errors. Still open: the patch albedo reads mauve-brown from altitude rather
-than laterite red.
+`savannah/overview`, 0 errors. V2 part 1a (2026-12-18) re-authored the DIRT palette to laterite red — see "V2 part 1" below.
+
+## V2 part 1: laterite red + water-edge ripples (2026-12-18, spec docs/specs/v2-visual-polish.md §1)
+
+Two review-flagged open items, both fixed in the layer bakes (`textures.js`) — bake-time constants
+only, so no shader change and no cache-key bump (layer arrays regenerate per init; `tex.gpu`
+caches only on explicit keys).
+
+**Laterite red (the "mauve from altitude" open item, 2026-10-02).** The DIRT layer is BOTH the
+procedural fallback and the per-channel re-tint anchor for the Poly Haven `dry_ground_rocks` photo
+that overwrites it at runtime — its ratios drive every dirt pixel on the map (patches, cut banks,
+slope-dirt, the apron). The old matrix (hi 0.360/0.200/0.118) plus a COOL `lf` drift
+(×(0.88, 0.96, 1.06)+0.03) and grey-brown stones measured **sRGB R/G 1.13–1.18** at control-defined
+patch cells (probe: `tCtl0.b ≥ 200` cells projected through the capture camera; plains close
+141/120/99, savannah overview far 120/106/78) — the mauve read, quantified. Fix: matrix hi →
+(0.360, 0.121, 0.075), lo → (0.150, 0.050, 0.030) (R/G 3.0 linear), the `lf` drift flipped to a
+warm pale-crust wash (×(1.06, 0.94, 0.82)), stones red-brown laterite gravel. Sizing was measured,
+not guessed: matrix→screen transfer is a power law (exponent ≈ 0.28 close / ≈ 0.13 far — the ACES
+shoulder plus mip averaging desaturate red with distance), and the anchor is the source photo's own
+palette, sRGB (148, 115, 78) R/G 1.29; the first push (2.4 linear) undershot and was re-measured
+before the final value. Landed: **plains close 1.18 → 1.32 (140/106/87), savannah far 1.13 → 1.20,
+river 1.13–1.14 → 1.27–1.29, R/B 1.30–1.42 → 1.46–1.64** (the mauve's blue cast gone); the close
+view sits just past the photo anchor toward true laterite. **Locality proven**: same-code captures
+are byte-identical (median/p90 0.0/255 — the showcase is deterministic), the fix moved dirt cells
+by median +9.3/255, off-patch movers are the slope-dirt class and patch-boundary halos (the same
+layer by design). Vision read, describe-first: far patches "rust-tan/laterite-brown with a red-earth
+cast" (was "grey, lilac/mauve-grey tint"). Night control (`night` preset, ×12 exposure) loaded 0
+errors. Residual, on record: the far view still desaturates ~0.12 below the close view through the
+measured ACES/mip path — a distance-graded saturation compensation would be a shader change and is
+a V3 candidate, not bundled here.
+
+**Water-edge ripples (terrain r4 review item #3, "illegible at the river preset").** The SAND
+bake's normal measured meanTilt 27.3° but **zero band coherence at the ripple period (−0.02)** — the
+tilt was all pebble/fine speckle (maxTilt 44.8° already saturating), so no strength raise could
+have fixed it (that theory was measured and discarded before shipping). Rebalanced the height
+shares so the ripple is the dominant term — ripple 0.28 → 0.40, pebble 0.4 → 0.22, fine 0.12 → 0.06,
+lf 0.30 → 0.22; warp 0.6 → 0.25 so crests stay quasi-parallel; normalStrength 0.05 → 0.08 (→ band
+tilt near MUD's calibrated plate relief without clipping). The albedo keys on `h`, so
+crest-brightening banding follows automatically. Measured: **bandAuto −0.02 → +0.209, meanTilt
+27.3° → 33.2°, every other layer byte-identical**; the river-preset margin crop shows parallel
+ridge banding on the bars (was featureless tan at the same crop). The A/B exposure band is the
+A-tile's 26 cm period; at the preset's 130 m only the B-tile's 2 m bands resolve, which is the
+intended readable scale. Draws/tris byte-stable on every preset (plains 24/730476, river 37–38,
+game overview 378).
+
+### V2 part 1 follow-up (2026-12-22): what of the above still stands
+
+* **Laterite hue corrected.** The V2 palette (hi 0.360/0.121/0.075) fixed the mauve but landed on coral pink:
+  green and blue ended up nearly equal on screen. The palette is now hi 0.335/0.153/0.062, lo 0.140/0.062/0.025
+  (G/B about 2.5), which reads rust-orange both at the `plains` close view and from the overview. The numbers in
+  the section above describe the superseded palette.
+* **Ripples reverted.** The stronger SAND ripple raised band coherence but turned the river banks into
+  corrugated slabs at the `river` preset. SAND is back to its pre-V2 recipe; review item #3 (ripples hard to
+  read from the river preset) is open again.
+* **Soft patch edges at range.** Biome weights are near-binary on the 2 m grid, so every patch ended in a
+  one-pixel cut-out edge from altitude. `tCtl0/tCtl1` now carry mips, and between 120 and 500 m the splat fades
+  to the coarser weights and from height blending to plain weight blending. The apron fades the same way, so the
+  world border still matches. Views under 120 m are unaffected.
 
 ## Close-range detail normals (Wave V1 §2, 2026-10-08)
 
@@ -273,7 +329,7 @@ branch bumped — see the V1 §2 section above).
   brightness stayed at its daytime level all night. It now also scales with a daylight factor `uDay`
   (1 by day, 0.08 at night). Verified: `terrain-night-21_5.png` and `game-overview-21_5.png` show dark
   water with a faint sky reflection, lamps the brightest points; `terrain-river-auto.png` (9 h)
-  unchanged. Still open from the same review: illegible ripples (#3, see below).
+  unchanged. Still open from the same review: illegible ripples (#3, see the V2 part 1 follow-up).
 
 * **Escarpment fluted-column motif broken up, 2026-09-25** (critic r4 #2: uniform, equal-width
   vertical grooves the full length of the ridge). Root cause: `flute`/`flute2` in `generate.js` fed

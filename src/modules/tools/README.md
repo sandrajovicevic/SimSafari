@@ -259,6 +259,18 @@ Both route through simulation APIs (`spend` books `saltlick` / `spray` reasons);
 writes `world.*` itself. No undo: licks are removable via `removeSaltLick` (no refund), spray is
 instant. The P5-era `fire` tool's water drop shares the disc-resize pattern.
 
+## Overlay tone escape (V2 part 2, 2026-12-19)
+
+Every cursor/preview material here is authored flat (`toneMapped: false`, additive or alpha-blended)
+— but that flag is a CANVAS-path contract: through the effects pipeline the chain renders linear and
+`OutputPass` ACES's the buffer with the frame's exposure, which at night washed the authored colours
+toward white (the ring cursor read 251/255/252 at 21.5 h). At init the module now wraps all six
+overlay materials (ring, ribbon, node markers, snap indicator, selection marker, vegetation overlay)
+in `ctx.materials.withToneMapEscape`: the colour is divided by the pipeline's full ACES input scale
+while the chain is on, so `final = ACES(authored)` at any time of day; the pipeline clears the flag
+when it is off and the direct path is bit-unchanged. Measured (effects README, part 2): the mint
+reads within 32/255 of the direct path at night vs a 258/255 wash before; draws unchanged.
+
 ## Known gaps (honest)
 
 * **Plant tool:** click-per-disc only (no drag strokes — `plant()` charges every cell in the disc, so a drag

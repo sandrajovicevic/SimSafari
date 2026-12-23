@@ -474,6 +474,14 @@ grass, block reads as a weathered man-made block rather than a rock, no z-fighti
 0 console errors, 165 draws / 3.89 M tris for the whole staged frame). Spec bar was "readable at
 30–80 m, ≤ 2 draw calls" — met.
 
+## Distant crowns: coverage-corrected imposter mips (V3, 2026-12-22)
+
+The bakes are cleared to transparent black, so each mip level averages leaf colour with black: alpha falls to
+the texel's coverage and rgb falls with it. Far crowns therefore lost leaves to the 0.42 alpha test and went
+dark. `impFix` (`imposter.js`) divides rgb by coverage and lifts alpha by 30 % per mip level, in the colour
+material and its shadow twin alike. At `props/overview` distant crowns are fuller and thin dead trees no
+longer break into dots. Draw calls are unchanged.
+
 ## Known gaps (honest)
 
 * **Imposters have one silhouette per view → fixed per-tree (V1 §3, 2026-10-08).** The overview crowns shade as volumes and cast a shadow
@@ -534,11 +542,14 @@ grass, block reads as a weathered man-made block rather than a rock, no z-fighti
 * **Grazing regrowth has no spatial variation.** `tick()` regrows every grazed grid cell at the
   same flat rate; a real savannah regrows faster near water. `docs/specs/props.md` does not
   require this, but it would be a natural follow-up once `animals` is actually calling `graze()`.
-* **No wind gust variation between grass and trees.** Both use `ctx.materials.withWind` off the
-  same global time/direction uniform, which is correct, but grass and tree canopies always sway in
-  perfect phase-lock at the same frequency scaled differently — real grass and canopy foliage have
-  different response frequencies to gusts. Would need a second wind uniform set in `Materials.js`
-  (a core change) to fix properly.
+* **Wind gust variation (fixed 2026-12-19, V2 part 3).** `Materials.withWind` now carries a slow
+  shared breathing envelope (`uGustEnv`, 0.55–1.0 over ~half a minute, two incommensurate sines,
+  advanced in place — zero allocations) so the field has calm and gusty stretches, plus a per-group
+  `phase` (tree bark/leaf −1.7, grass 0) so grass leads a gust and tree crowns lag it instead of the
+  old perfect phase-lock. Measured: forcing the envelope 0.55 vs 1.0 at the SAME travelling-wave
+  phase (same seed/camera, `props/grass` preset) moves 23.7 % of grass pixels measurably (6.5 %
+  strongly) — the difference is attributable to the envelope alone; the vision pair reads near-vertical
+  blades vs a full lean. No new draws, no per-instance uniforms.
 * **`fever` and `baobab` biome rules were tuned by eye against one seed (1).** They read correctly
   for that seed's river/kopje layout (see `riverine` preset) but have not been checked against a
   wide sweep of seeds; a very different river geometry could produce too little/too much riverine

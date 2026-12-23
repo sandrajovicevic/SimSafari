@@ -24,9 +24,14 @@ vec3 tAlbedo; float tRough; float tAo; vec3 tNormalW;
             + vec2(snoise(wxz * 0.17 + 5.3), snoise(wxz * 0.17 + 19.1)) * uWarpB
             + vec2(snoise(wxz * 0.63 + 1.9), snoise(wxz * 0.63 + 7.5)) * uWarpC;
   vec2 cuv = clamp(((wxz + warp + uHalf) * uInvCell + 0.5) * uInvRes, 0.0, 1.0);
-  vec4 c0 = texture2D(tCtl0, cuv); vec4 c1 = texture2D(tCtl1, cuv); vec4 aux = texture2D(tAux, cuv);
-  float moist = aux.r; float wet = aux.g; float macro = aux.b;
   float camD = distance(vWPos, cameraPosition);
+  // Biome weights are near-binary on the 2 m grid, so from altitude every patch ended in a one-pixel
+  // cut-out edge. Past 120 m the weights come from the control mips (up to ~8 m cells): the boundary
+  // becomes a dusty fringe. Lod 0 below that, so ground-level views are unchanged.
+  float cFar = smoothstep(120.0, 500.0, camD);
+  float cLod = 2.0 * cFar;
+  vec4 c0 = textureLod(tCtl0, cuv, cLod); vec4 c1 = textureLod(tCtl1, cuv, cLod); vec4 aux = texture2D(tAux, cuv);
+  float moist = aux.r; float wet = aux.g; float macro = aux.b;
   float slope = 1.0 - N.y;
   float m2 = snoise(wxz * 0.021) * 0.5 + 0.5;
   float m3 = snoise(wxz * 0.083 + 7.0) * 0.5 + 0.5;
@@ -54,7 +59,7 @@ vec3 tAlbedo; float tRough; float tAo; vec3 tNormalW;
     float ptE = fbm(wxz * (1.0 / 90.0) + vec2(37.3, 91.7), 3);
     float gE = smoothstep(0.50, 0.62, moist + 0.22 * ptE);
     float latE = ptE + 1.2 * fbm(wxz * (1.0 / 380.0) + vec2(11.9, 53.1), 2) + 0.06 * fbm(wxz * (1.0 / 24.0) + vec2(5.7, 19.3), 2);
-    float dE = smoothstep(0.63, 0.73, latE) * (1.0 - smoothstep(0.30, 0.45, moist)) * 0.8;
+    float dE = smoothstep(0.63 - 0.06 * cFar, 0.73 + 0.06 * cFar, latE) * (1.0 - smoothstep(0.30, 0.45, moist)) * mix(0.8, 1.0, cFar);
     float wDirtSE = smoothstep(0.05, 0.16, slope) * (1.0 - wRockS);
     float keepE = 1.0 - max(wRockS, wDirtSE);
     float a0 = gE * keepE, a1 = max(1.0 - max(gE, dE), 0.0) * keepE, a2 = min(dE * keepE + wDirtSE, 1.0), a3 = wRockS;
@@ -83,7 +88,7 @@ vec3 tAlbedo; float tRough; float tAo; vec3 tNormalW;
   float b[${L}]; float bs = 0.0;
   ${Array.from({ length: L }, (_, i) => `b[${i}] = max(hh[${i}] - ma + uBlendDepth, 0.0) * step(0.004, w[${i}]); bs += b[${i}];`).join('\n  ')}
   bs = max(bs, 1e-4);
-  ${Array.from({ length: L }, (_, i) => `b[${i}] /= bs;`).join(' ')}
+  ${Array.from({ length: L }, (_, i) => `b[${i}] = mix(b[${i}] / bs, w[${i}], cFar);`).join(' ')}   // height detail is sub-pixel at range: blend by weight
   vec3 alb = vec3(0.0); vec2 tn = vec2(0.0); float rough = 0.0; float ao = 0.0;
   ${Array.from({ length: L }, (_, i) => `alb += srgb2lin(A[${i}].rgb) * b[${i}]; rough += Bn[${i}].b * b[${i}]; ao += Bn[${i}].a * b[${i}]; tn += (Bn[${i}].rg * 2.0 - 1.0) * b[${i}];`).join('\n  ')}
   // Wave V1 §2: close-range detail normals — a finer world tiling than the layer arrays, perturbing
@@ -271,23 +276,23 @@ export function createTerrainMaterial(ctx, layers, control, detail) {
 }
 #endif`);
   };
-  // v12: #38 (landed first) took v11; this branch bumps per the PR #37 review note
-  m.customProgramCacheKey = () => 'terrain-splat-v12';
+  // v13: control mips + wider blend at range. v12: #38 (landed first) took v11; this branch bumps per the PR #37 review note
+  m.customProgramCacheKey = () => 'terrain-splat-v13';
   return m;
 }
 
-/** Control textures from packed byte arrays (513² RGBA8, clamp, linear, no mipmaps). */
+/** Control textures from packed byte arrays (513² RGBA8, clamp, linear; ctl0/ctl1 carry mips for the splat's distance fringe). */
 export function createControlTextures(world, ctl0, ctl1, aux) {
   const res = world.terrain.res;
-  const mk = (data, name) => {
+  const mk = (data, name, mips) => {
     const t = new THREE.DataTexture(data, res, res, THREE.RGBAFormat, THREE.UnsignedByteType);
     t.name = name; t.colorSpace = THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-    t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
+    t.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = mips;
     t.needsUpdate = true;
     return t;
   };
-  return { tCtl0: mk(ctl0, 'terrain-ctl0'), tCtl1: mk(ctl1, 'terrain-ctl1'), tAux: mk(aux, 'terrain-aux') };
+  return { tCtl0: mk(ctl0, 'terrain-ctl0', true), tCtl1: mk(ctl1, 'terrain-ctl1', true), tAux: mk(aux, 'terrain-aux', false) };
 }
 
 /** Half-float height texture (R16F) for shaders that need terrain height under a point (water depth). */

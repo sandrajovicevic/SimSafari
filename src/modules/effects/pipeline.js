@@ -475,6 +475,8 @@ export class Pipeline {
   constructor(ctx, particles, opts = {}) {
     this.ctx = ctx; this.renderer = ctx.renderer; this.camera = ctx.camera; this.scene = ctx.scene; this.particles = particles;
     this.log = ctx.log;
+    // shared core material uniforms (the tone-escape state for overlay materials; see render())
+    this.matUniforms = ctx.materials.uniforms;
     this.enabled = { pipeline: true, ao: true, bloom: true, haze: true, grade: true, vignette: true, grain: true, aa: true, particles: true };
     // warmth 0.35 -> 0.18 (2026-10-02): the tint re-applies the sun colour to the WHOLE frame, on top of
     // lighting that already carries it, so at golden hour shadows, whites and foliage all collapsed to one
@@ -556,6 +558,7 @@ export class Pipeline {
   }
 
   _destroy() {
+    this.matUniforms.uToneEscape.value = 0;   // no chain, nothing to escape: a direct render must see authored colours
     if (!this._composer) return;
     for (const p of this._composer.passes) { try { p.dispose?.(); } catch { /* ignore */ } }
     this._composer.dispose();
@@ -646,6 +649,7 @@ export class Pipeline {
   render(scene, camera, dt) {
     const r = this.renderer;
     if (!this.enabled.pipeline) {
+      this.matUniforms.uToneEscape.value = 0;   // direct path: overlays render authored colour, as before
       r.render(scene, camera);
       if (this.particles && this.enabled.particles) this.particles.renderDirect(r, camera);
       return;
@@ -658,6 +662,12 @@ export class Pipeline {
       if (this.ctx.rig) this.ctx.rig.jitter = [(j[0] - 0.5) * 1.5 / this._devW, (j[1] - 0.5) * 1.5 / this._devH];
     } else if (this.ctx.rig) this.ctx.rig.jitter = null;
     this.gradePass.uniforms.uPivot.value = 0.18 / Math.max(1e-4, r.toneMappingExposure);
+    // V2 part 2 tone-escape state for overlay materials (core Materials.withToneMapEscape): while
+    // the chain is ON, an overlay's colour is divided by the frame's exposure so OutputPass's
+    // exposure multiply cancels (authored colour at every time of day); pipeline OFF leaves the
+    // divisor at 1 (uToneEscape 0) and the direct path renders the authored colour as before.
+    this.matUniforms.uToneExposure.value = r.toneMappingExposure;
+    this.matUniforms.uToneEscape.value = 1;
     this.resolvePass.uniforms.uTime.value = this.time;
     this.gradePass.uniforms.uTime.value = this.time;
     this._composer.render(dt);

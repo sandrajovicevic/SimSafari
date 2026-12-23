@@ -171,7 +171,8 @@ vec3 tAlbedo; float tRough; float tAo; vec3 tNormalW;
   // plus the splat's slope-driven dirt and rock so cut banks and cliff exits keep grading correctly
   float wGrass = smoothstep(0.50, 0.62, moist + 0.22 * pt);
   float lat = pt + 1.2 * fbm(wxz * (1.0 / 380.0) + vec2(11.9, 53.1), 2) + 0.06 * fbm(wxz * (1.0 / 24.0) + vec2(5.7, 19.3), 2); // generate.js laterite
-  float wDirt = smoothstep(0.63, 0.73, lat) * (1.0 - smoothstep(0.30, 0.45, moist)) * 0.8;
+  float far = smoothstep(120.0, 500.0, camD);   // the splat's distance fringe (material.js cFar)
+  float wDirt = smoothstep(0.63 - 0.06 * far, 0.73 + 0.06 * far, lat) * (1.0 - smoothstep(0.30, 0.45, moist)) * mix(0.8, 1.0, far);
   float wRockS = smoothstep(0.10, 0.34, slope + 0.05 * (m3 - 0.5));
   float wDirtS = smoothstep(0.05, 0.16, slope) * (1.0 - wRockS);
   float keep = 1.0 - max(wRockS, wDirtS);
@@ -202,7 +203,7 @@ vec3 tAlbedo; float tRough; float tAo; vec3 tNormalW;
   float b2 = max(h2 - ma + uBlendDepth, 0.0);
   float b3 = max(h3 - ma + uBlendDepth, 0.0);
   float bs = max(b0 + b1 + b2 + b3, 1e-4);
-  b0 /= bs; b1 /= bs; b2 /= bs; b3 /= bs;
+  b0 = mix(b0 / bs, w0, far); b1 = mix(b1 / bs, w1, far); b2 = mix(b2 / bs, w2, far); b3 = mix(b3 / bs, w3, far);
   vec3 alb = srgb2linA(A0.rgb) * b0 + srgb2linA(A1.rgb) * b1 + srgb2linA(A2.rgb) * b2 + srgb2linA(A3.rgb) * b3;
   vec2 tn = (B0.rg * 2.0 - 1.0) * b0 + (B1.rg * 2.0 - 1.0) * b1 + (B2.rg * 2.0 - 1.0) * b2 + (B3.rg * 2.0 - 1.0) * b3;
   float rough = B0.b * b0 + B1.b * b1 + B2.b * b2 + B3.b * b3;
@@ -259,6 +260,6 @@ export function createApronMaterial(ctx, layers, control) {
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(tNormalW, 0.0)).xyz);')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= tAo; reflectedLight.directDiffuse *= mix(1.0, tAo, 0.35);');
   };
-  m.customProgramCacheKey = () => 'terrain-apron-v8';
+  m.customProgramCacheKey = () => 'terrain-apron-v9';
   return m;
 }

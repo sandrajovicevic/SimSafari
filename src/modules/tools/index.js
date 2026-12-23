@@ -244,6 +244,12 @@ export default {
     S.marker = new SelectionMarker();
     S.vegOverlay = new VegetationOverlay();
     S.vegOverlaySticky = false;
+    // V2 part 2: authored UI overlay colours escape the pipeline's exposure wash via
+    // Materials.withToneMapEscape (colour ÷ exposure while the chain is on, so OutputPass's
+    // exposure multiply cancels; divisor 1 with the pipeline off). Overlay materials only.
+    for (const m of [S.ring.mat, S.ribbon.mat, S.ribbon.markMat, S.ribbon.snapMat, S.marker.mat, S.vegOverlay.mat]) {
+      ctx.materials.withToneMapEscape(m);
+    }
     S.group.add(S.ring.mesh, S.ribbon.group, S.marker.mesh, S.vegOverlay.mesh);
     S.current = 'select'; S.options = {}; S.toolObj = null;
     S.pendingDelete = null;
