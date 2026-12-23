@@ -43,6 +43,13 @@ every skin is baked from GLSL, every motion is evaluated procedurally each frame
   machine picks graze/walk-to-water/drink/rest/socialise/flee/hunt; herds use boids-style
   cohesion/separation/alignment behind a wandering leader; predators stalk and chase when hungry, prey
   flee inside the alert radius; diurnal species sleep at night. Fully deterministic through `ctx.rng`.
+* **Authored species models, current set** (2026-12-23) — 11 of 12 species (all but the ostrich) use one matching
+  set by vinish.dev (CC BY 4.0), converted by `tools/convert-animals.mjs` to one skinned mesh and one material each,
+  6-14 k triangles near and 2-3 k past 250 m (`far` mesh in the same file). Zebra, giraffe, rhino, cheetah and the
+  lioness have real skinned rigs. Elephant, hippo, lion, buffalo, wildebeest, impala and warthog are jointed rigid parts:
+  the converter gives them a bending neck and builds their graze, drink and rest clips, so joints can look stiff up
+  close. Lions and impalas now have separate female models. **Known gaps:** the look is lightly stylised, not
+  photoreal; lionesses and cheetahs sit to rest and have no drink clip. The entry below describes the previous set.
 * **Authored species models** (`gltfpool.js`, 2026-09-25) — 9 of the 12 species load a rigged or
   static glTF through `ctx.assets` (ARCHITECTURE §8) instead of the procedural builder:
   hippo/rhino (Gobkit, CC0, rigged idle/walk), zebra (Poly Pizza / Poly by Google, CC-BY 3.0 —

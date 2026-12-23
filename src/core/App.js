@@ -301,7 +301,7 @@ export class App {
       },
       stats: () => app.stats(),
       /** Advance n frames of simulation at dt (default 0.1 s, the loop's own cap) WITHOUT rendering. */
-      settle: (n = 36, dt = 0.1) => { for (let i = 0; i < n; i++) app._simulate(dt); return n; },
+      settle: (n = 36, dt = 0.1) => { for (let i = 0; i < n; i++) app._simulate(dt); app.events.emit('view:cut'); return n; },
     };
     this.__SIM__ = sim;
     window.__SIM__ = sim;

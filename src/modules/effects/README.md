@@ -70,6 +70,13 @@ TAA adds exactly one draw over the fxaa chain, measured with `measure.mjs --alia
 
 ## TAA — temporal anti-aliasing (Wave V1 part 1, 2026-10-04)
 
+**Ghosting fix (2026-12-23).** The "no ghosting" reads below were taken on still scenes. A moving herd left a chain of
+ghost copies, and a camera cut left the old view's outlines in the grass: with 98 % history and a wide clip box, tall
+grass accepts almost anything. Now (1) animals and vehicles flag their pixels (core `Materials.markMoving`, scene alpha
+0): flagged pixels keep at most 50 % history with a tight clip, and pixels they just uncovered keep none; (2) the history
+is dropped on a camera cut and on core's `view:cut` event (`__SIM__.settle`). Any new moving module must call
+`markMoving` on its materials. Not covered: wind-blown grass and particles still rely on the clip box.
+
 `TAAPass` after GradePass at `quality=high`: the projection is jittered by a centred Halton(2,3)
 8-point sequence (~±0.375 px, `rig.jitter` applied by the rig), each frame reprojects its depth to
 the previous frame's uv (`rig.prevViewProjection`) and blends the two HalfFloat history targets at

@@ -402,6 +402,7 @@ export function makeMaterials(ctx, tex, uBones) {
     roughness: 1, metalness: 0, normalScale: new THREE.Vector2(0.8, 0.8),
   });
   injectSkinning(material, uBones);
+  ctx.materials.markMoving(material);
   const depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   injectSkinning(depthMaterial, uBones);
   return { material, depthMaterial };

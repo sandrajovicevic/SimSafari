@@ -245,6 +245,7 @@ export default {
       ctx.log.error('pipeline failed to build; direct rendering kept:', err);
       pipeline = null;
     }
+    ctx.events.on('view:cut', () => pipeline?.cutHistory());
     ctx.events.on('core:resize', ({ width, height }) => pipeline?.resize(width, height));
   },
 
