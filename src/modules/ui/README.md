@@ -21,7 +21,7 @@ a UI exception can never stop rendering. The only module allowed to read the DOM
   per-frame cost (built once per settings-open); rendered through `dom.js`'s `el()`/null-filtering
   append — never native `Element.append` (which stringifies null arguments into visible text, the
   09-22 toolbar bug).
-* Keyboard: `Space` pause · `,`/`.` speed (steps 1/3/10) · `J` report · `G` objectives (Wave P3) · `C` camp & advisors (Wave P4) · `O` settings · `M` minimap ·
+* Keyboard: `Space` pause · `,`/`.` speed (steps 1/3/10) · `J` report · `G` objectives (Wave P3) · `C` camp & advisors (Wave P4) · `P` park management · `O` settings · `M` minimap ·
   `H` hide UI · `1`–`9` toolbar categories.
 
 ## Public API — `ctx.modules.get('ui')`
@@ -94,6 +94,10 @@ isEnabled() → bool
   actually awarded). A head-count hold reads as "6+ lions for 60 days running". Both drive a *real* mission through the
   simulation API (present in this showcase's optional-dependency closure) with `autoReport` off so the
   report modal doesn't cover the panel.
+
+### Park management panel (2026-12-24)
+* `manage.js` — top-bar staff button or `P`: ticket price, hire / let go and wages per job with today's need, and the bank loan
+  (borrow or repay $50,000 at a time). It shows `simulation.getManagement()` and calls the simulation's own setters.
 
 ## Modules consumed (all optional, all null-checked)
 

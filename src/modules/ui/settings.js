@@ -4,7 +4,8 @@ import { icon } from './icons.js';
 
 export const SHORTCUTS = [
   ['Pan camera', 'W A S D'], ['Rotate', 'Q / E'], ['Tilt', 'R / F'], ['Zoom', 'Wheel / + −'],
-  ['Pause / resume', 'Space'], ['Slower / faster', ', / .'], ['Toolbar category', '1 – 6'], ['Cancel / close', 'Esc'],
+  ['Pause / resume', 'Space'], ['Slower / faster', ', / .'], ['Toolbar category', '1 – 9'], ['Cancel / close', 'Esc'],
+  ['Park management', 'P'], ['Camp & advisors', 'C'], ['Objectives', 'G'], ['Field guide', 'B'], ['Undo / redo', 'Ctrl Z / Ctrl Y'],
   ['Daily report', 'J'], ['Settings', 'O'], ['Toggle minimap', 'M'], ['Hide interface', 'H'],
 ];
 

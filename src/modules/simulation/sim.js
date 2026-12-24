@@ -30,6 +30,8 @@ function poisson(rng, lambda) {
 /** Closeness of an actual stat to a preferred one, 1 at match, 0 when |Δ| ≥ 0.8. */
 function match(pref, actual) { return clamp01(1 - Math.abs(pref - actual) * 1.25); }
 
+const MAX_LOAN = 500000;
+
 /** Building type → catalogue entry (fallback table, keyword match). */
 function buildingKind(type) {
   const t = String(type || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -408,12 +410,12 @@ export class Simulation {
     // placed inside a habitat never sits ON a habitat cell: attribute it by probing the surrounding
     // cells too (round-3 fix — without this the demo's pumps were invisible and the vital-water gate
     // stayed crushed; measured elephant q 0.23 before and after placing a pump inside its habitat).
-    let waterholes = 0, hidesNear = 0;
+    let waterholes = 0, hidesNear = 0, feed = 0;
     if (w.buildings && w.grid && typeof w.cellAt === 'function') {
       for (const b of w.buildings.values()) {
         if (!b || !this._inHabitat(b, hid)) continue;
         const k = this.building(b.type);
-        if (k.water) waterholes += k.water; if (k.closeness) hidesNear++;
+        if (k.water) waterholes += k.water; if (k.closeness) hidesNear++; if (k.feed) feed += k.feed;
       }
     }
     const drought = this._eventStrength('drought');
@@ -421,7 +423,7 @@ export class Simulation {
     const shade = clamp01(habitat.shade ?? 0.3);
     const cover = clamp01(habitat.cover ?? 0.3);
     const roadCoverage = this._roadCoverage(habitat);
-    st = { key, id: hid, area, water, shade, cover, grass: clamp01(grass * (1 - drought * 0.3)), roughness, roadCoverage, waterholes, hidesNear, drought };
+    st = { key, id: hid, area, water, shade, cover, grass: clamp01(grass * (1 - drought * 0.3)), roughness, roadCoverage, waterholes, hidesNear, feed, drought };
     this.habitatStats.set(hid, st);
     return st;
   }
@@ -495,14 +497,14 @@ export class Simulation {
     return f.Y;
   }
 
-  /** Food units/day available to one herbivore species in a habitat: Σ plants attracting it. */
+  /** Food units/day available to one herbivore species in a habitat: Σ plants attracting it + feeding stations. */
   _foodFor(h, species) {
     const eats = EATS[species];
     if (!eats || !h) return 0;
     const Y = this._habitatYield(h);
     let s = 0;
     for (let j = 0; j < eats.length; j++) s += Y[eats[j]];
-    return s;
+    return s + (this.habitatStat(h).feed || 0);
   }
 
   /** Live biomass (kg) of a predator's prey species in a habitat, and their head count. */
@@ -911,7 +913,7 @@ export class Simulation {
   }
 
   _buildingCounts() {
-    const out = { hides: 0, shops: 0, vet: 0, rangerStations: 0, morale: 0, efficiency: 0, closeness: 0, total: 0 };
+    const out = { hides: 0, shops: 0, vet: 0, rangerStations: 0, morale: 0, efficiency: 0, closeness: 0, toilets: 0, parking: 0, total: 0 };
     const w = this.world;
     if (w.buildings) for (const b of w.buildings.values()) {
       if (!b || b.state === 'construction' || b.state === 'building' || b.state === 'burnt') continue;
@@ -923,7 +925,11 @@ export class Simulation {
       if (k.patrol) out.rangerStations += k.patrol;
       if (k.morale) out.morale += k.morale;
       if (k.efficiency) out.efficiency += k.efficiency;
+      if (k.comfort) out.toilets += k.comfort;
+      if (k.parking) out.parking += k.parking;
     }
+    out.morale = Math.min(CONST.buildingBonusCap, out.morale);
+    out.efficiency = Math.min(CONST.buildingBonusCap, out.efficiency);
     return out;
   }
 
@@ -980,12 +986,14 @@ export class Simulation {
     const price = this.dayPlan.price;
     const fairPrice = 12 + 40 * this.attraction;
     const fairness = clamp01(1 - (price - fairPrice) / fairPrice); // gouging above the fair price is punished linearly
-    const capacity = roads.km * 25 + bld.hides * 10 + 30;
+    // the first car park is worth the 30 visitors every park used to get for free
+    const capacity = roads.km * 25 + bld.hides * 10 + Math.max(20, bld.parking * CONST.parkingRelief - 10);
     const crowd = clamp01(this._peakInPark / capacity);
     const breakdown = {
       variety: clamp01(variety / 7), rarity: clamp01(rarity / 2.5), closeness, roadComfort: clamp01(this.roadComfort), lodge: lodgeScore, fairness, crowding: 1 - crowd,
     };
     let S = 0.25 * breakdown.variety + 0.15 * breakdown.rarity + 0.15 * breakdown.closeness + 0.10 * breakdown.roadComfort + 0.10 * breakdown.lodge + 0.15 * breakdown.fairness + 0.10 * breakdown.crowding;
+    S += CONST.toiletComfort * Math.min(2, bld.toilets);
     S += this._eventStrength('badpress') * -0.1;
     S = clamp01(S + this.rng.gaussian(0, 0.02));
     if (arrivals > 0) this.satisfaction = S; // no visitors → no new opinion
@@ -1329,6 +1337,10 @@ export class Simulation {
     eco.history.push({ day, cash: Math.round(eco.cash), income: Math.round(inc), expenses: Math.round(exp), visitors: vis.arrivals, population: this.count(), satisfaction: +S.toFixed(3), reputation: +this.reputation.toFixed(3), morale: +this.morale.toFixed(3) });
     if (eco.history.length > CONST.historyCap) eco.history.shift();
     // bankruptcy
+    if (this.bankrupt && eco.cash >= 0) { // debts covered (loan, sales): the bank lets the gate reopen
+      this.bankrupt = false;
+      this._notify('good', 'Debts settled: the park reopens to visitors tomorrow');
+    }
     if (eco.cash < CONST.bankruptcyCash) this.negativeDays++; else this.negativeDays = 0;
     if (this.negativeDays >= CONST.bankruptcyDays && !this.bankrupt) {
       this.bankrupt = true;
@@ -1346,8 +1358,7 @@ export class Simulation {
   takeLoan(amount) {
     const eco = this.world.economy; if (!eco) return 0;
     amount = Math.max(0, Math.round(+amount || 0));
-    const maxLoan = 500000;
-    amount = Math.min(amount, Math.max(0, maxLoan - (eco.loans || 0)));
+    amount = Math.min(amount, Math.max(0, MAX_LOAN - (eco.loans || 0)));
     eco.cash += amount; eco.loans = (eco.loans || 0) + amount;
     if (amount > 0) this._notify('info', `Loan taken: $${amount.toLocaleString()} (now owing $${eco.loans.toLocaleString()})`);
     return amount;
@@ -1673,6 +1684,23 @@ export class Simulation {
     return this.staff[role].n;
   }
   setWage(role, wage) { if (!this.staff[role]) return 0; this.staff[role].wage = clamp(+wage || 0, 0, 1000); return this.staff[role].wage; }
+  /** Everything the management panel shows: per role count, wage, today's need, and the ticket and loan terms. */
+  getManagement() {
+    const eco = this.world.economy || {}, need = this._staffNeeds(this.todayArrivals || 0);
+    const staff = {};
+    for (const r of STAFF_ORDER) staff[r] = { label: STAFF[r].label, covers: STAFF[r].covers, per: STAFF[r].per, n: this.staff[r].n, wage: this.staff[r].wage, refWage: STAFF[r].wage, need: need[r] };
+    return {
+      staff, morale: this.morale, bankrupt: this.bankrupt,
+      ticketPrice: eco.ticketPrice ?? CONST.refPrice, fairPrice: Math.round(12 + 40 * this.attraction),
+      loans: eco.loans || 0, maxLoan: MAX_LOAN, interestPerDay: (eco.loans || 0) * CONST.loanInterestDaily, cash: eco.cash || 0,
+    };
+  }
+  /** An animal left through a sale: take it off the books, or the day-end census reports it as run away. */
+  recordSale(species, habitatId) {
+    let r = this._rec(habitatId, species, false);
+    if (!r || r.n <= 0) for (const m of this.pop.values()) { const q = m.get(species); if (q && q.n > 0) { r = q; break; } }
+    if (r && r.n > 0) r.n--;
+  }
   speed(n) { this.speedValue = n; try { this.hooks.setSpeed?.(n); } catch {} return n; }
   getReport() { return this.lastReport; }
   getVisitorSatisfaction() { return this.satisfaction; }

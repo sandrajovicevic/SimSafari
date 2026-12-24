@@ -19,8 +19,7 @@ export const PlantTool = {
 
   deactivate(ctx, S) {
     S.ring.mesh.visible = false;
-    if (!S.vegOverlaySticky) S.vegOverlay?.hide();
-    else S.vegOverlay?.setPlant(null);
+    if (S.vegOverlay) S.showOverlay(false);
     ctx.events.emit('tool:preview', null);
   },
 

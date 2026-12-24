@@ -105,6 +105,7 @@ every skin is baked from GLSL, every motion is evaluated procedurally each frame
 |---|---|---|
 | `spawn(species, x, z, count = 1, opts = {})` | `string[]` | ids. `opts`: `heading`, `state`, `hold`, `sex`, `scale`, `spread`, `target:[x,z]`, `arrive`, `duration`, `herd`, `homeRadius` |
 | `remove(id)` | `boolean` | deferred if called during a behaviour step |
+| `relocate(id, x, z)` | `boolean` | moves one animal, keeping id, age and sex; joins a nearby herd of its kind; emits `animal:moved` |
 | `clear()` | `void` | removes every animal and any staged showcase props |
 | `list(species?)` | `animal[]` | live records (the same objects as in `world.animals`) |
 | `get(id)` | `animal \| null` | |

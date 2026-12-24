@@ -11,6 +11,8 @@ import { createSidePanel } from './sidepanel.js';
 import { createReport, buildFallbackReport } from './report.js';
 import { createObjectives } from './objectives.js';
 import { createCamp } from './camp.js';
+import { createManage } from './manage.js';
+import { setPriceSource } from './species.js';
 import { createMinimap } from './minimap.js';
 import { createSettings } from './settings.js';
 import { createGuide } from './guide.js';
@@ -18,6 +20,7 @@ import { icon } from './icons.js';
 
 const BASE_SPEED = 0.05;            // game-hours per real second at 1× (a game day ≈ 8 min)
 const SPEED_STEPS = [1, 3, 10];
+const MODALS = ['report', 'settings', 'objectives', 'camp', 'manage', 'guide'];   // one open at a time
 
 let ctx = null, root = null, styleEl = null, parts = null, s = null, keyHandler = null;
 let acc05 = 0, acc02 = 0, lastSelKey = '', lastErrT = -10;
@@ -27,14 +30,14 @@ const handle = { get parts() { return parts; }, get state() { return s; }, api: 
 const api = {
   /** Toast: level 'info'|'warn'|'error'|'good'; opts {title, sub, x, z, ttl(seconds, -1 sticky)}. */
   notify(level, text, opts) { if (parts) parts.notifications.push(level, text, opts); },
-  /** 'report' | 'settings' | 'objectives' | 'camp' | 'selection' | a toolbar category id ('terrain','roads','zones','buildings','animals','view'). */
+  /** 'report' | 'settings' | 'objectives' | 'camp' | 'manage' | 'guide' | 'selection' | a toolbar category id ('terrain','roads','zones','buildings','animals','view'). */
   openPanel(name, opts) {
     if (!parts) return false;
-    if (name === 'report') { parts.settings.hide(); parts.objectives.hide(); parts.camp.hide(); parts.report.show(currentReport()); return true; }
-    if (name === 'settings') { parts.report.hide(); parts.objectives.hide(); parts.camp.hide(); parts.settings.show(); return true; }
-    if (name === 'objectives') { parts.report.hide(); parts.settings.hide(); parts.camp.hide(); parts.objectives.show(); return true; }
-    if (name === 'camp') { parts.report.hide(); parts.settings.hide(); parts.objectives.hide(); parts.camp.show(); return true; }
-    if (name === 'guide') { parts.report.hide(); parts.settings.hide(); parts.objectives.hide(); parts.camp.hide(); parts.guide.show(opts); return true; }
+    if (MODALS.includes(name)) {
+      for (const m of MODALS) if (m !== name) parts[m].hide();
+      parts[name].show(name === 'report' ? currentReport() : opts);
+      return true;
+    }
     if (name === 'selection') { const sel = s.world.selection; return sel?.kind ? parts.sidepanel.show(sel.kind, sel.id) : false; }
     parts.toolbar.openCategory(name);
     return parts.toolbar.getOpen() === name;
@@ -42,11 +45,7 @@ const api = {
   /** Closes the topmost thing: modal → toolbar category → side panel. Returns true if something closed. */
   closePanel() {
     if (!parts) return false;
-    if (parts.report.isOpen()) { parts.report.hide(); return true; }
-    if (parts.settings.isOpen()) { parts.settings.hide(); return true; }
-    if (parts.objectives.isOpen()) { parts.objectives.hide(); return true; }
-    if (parts.camp.isOpen()) { parts.camp.hide(); return true; }
-    if (parts.guide.isOpen()) { parts.guide.hide(); return true; }
+    for (const m of MODALS) if (parts[m].isOpen()) { parts[m].hide(); return true; }
     if (parts.toolbar.getOpen()) { parts.toolbar.openCategory(null); return true; }
     if (parts.sidepanel.isOpen()) { parts.sidepanel.hide(); return true; }
     return false;
@@ -100,7 +99,7 @@ function onKey(e) {
   const w = s.world;
   switch (e.code) {
     case 'Escape':
-      if (parts.report.isOpen() || parts.settings.isOpen() || parts.objectives.isOpen() || parts.camp.isOpen() || parts.guide.isOpen()) { parts.report.hide(); parts.settings.hide(); parts.objectives.hide(); parts.camp.hide(); parts.guide.hide(); }
+      if (MODALS.some((m) => parts[m].isOpen())) for (const m of MODALS) parts[m].hide();
       else if (s.activeTool) requestTool(null, null, null);
       else if (parts.toolbar.getOpen()) parts.toolbar.openCategory(null);
       else if (parts.sidepanel.isOpen()) { ctx.events.emit('selection:clear', {}); if (!ctx.modules.get('tools')) { w.selection.kind = null; w.selection.id = null; } parts.sidepanel.hide(); }
@@ -112,6 +111,7 @@ function onKey(e) {
     case 'KeyO': parts.settings.isOpen() ? parts.settings.hide() : api.openPanel('settings'); break;
     case 'KeyG': parts.objectives.isOpen() ? parts.objectives.hide() : api.openPanel('objectives'); break;
     case 'KeyC': parts.camp.isOpen() ? parts.camp.hide() : api.openPanel('camp'); break;
+    case 'KeyP': parts.manage.isOpen() ? parts.manage.hide() : api.openPanel('manage'); break;
     case 'KeyB': parts.guide.isOpen() ? parts.guide.hide() : api.openPanel('guide'); break;
     case 'KeyM': parts.minimap.el.hidden = !parts.minimap.el.hidden; break;
     case 'KeyH': api.setVisible(!api.isVisible()); break;
@@ -149,6 +149,7 @@ export default {
       root = el('div.sf');
       host.appendChild(root);
 
+      setPriceSource((id) => ctx.modules.get('simulation')?.species?.(id)?.price);
       const tooltip = createTooltip(root);
       const notifications = createNotifications(root, s);
       const topbar = createTopbar(root, s);
@@ -157,13 +158,14 @@ export default {
       const report = createReport(root, s);
       const objectives = createObjectives(root, s);
       const camp = createCamp(root, s);
+      const manage = createManage(root, s);
       const minimap = createMinimap(root, s);
       const settings = createSettings(root, s);
       const guide = createGuide(root, s);
       const fps = el('div.fps.panel.mono', { hidden: true }, el('b', { text: '— fps' }), ' · ', el('span', { text: '— ms' }), ' · ', el('span', { text: '— draws' }));
       root.appendChild(fps);
       root.appendChild(tooltip.el); // keep the tooltip on top
-      parts = { tooltip, notifications, topbar, toolbar, sidepanel, report, objectives, camp, minimap, settings, guide, fps };
+      parts = { tooltip, notifications, topbar, toolbar, sidepanel, report, objectives, camp, manage, minimap, settings, guide, fps };
       globalThis.__SIMSAFARI_UI__ = handle;
 
       // speed: reflect whatever core/showcase set
@@ -186,10 +188,11 @@ export default {
           if (typeof r.reputation === 'number') s.reputation = r.reputation;
           const n = r.population ? Object.values(r.population).reduce((a, b) => a + (b || 0), 0) : ctx.world.animals.size;
           s.popHistory.push({ day: r.day ?? p.day, n }); if (s.popHistory.length > 60) s.popHistory.shift();
-          if (s.settings.autoReport && !parts.settings.isOpen()) parts.report.show(r);
-          if (r.bankrupt) parts.notifications.push('error', 'The park is bankrupt. Take a loan or sell animals to continue.', { title: 'Bankruptcy', ttl: -1 });
+          if (s.settings.autoReport && !MODALS.some((m) => m !== 'report' && parts[m].isOpen())) parts.report.show(r);
+          if (r.bankrupt) parts.notifications.push('error', 'The bank has closed the gate. Borrow money (P) or sell animals to get back above zero, and visitors return.', { title: 'Bankruptcy', ttl: -1 });
         }
         parts.topbar.refresh();
+        if (parts.manage.isOpen()) parts.manage.refresh();
         if (parts.camp.isOpen()) parts.camp.refresh(); // Wave P4: sliders/occupancy/advice update at day end
       });
       ev.on('selection:changed', (p) => { if (!parts) return; if (p?.kind) parts.sidepanel.show(p.kind, p.id); else parts.sidepanel.hide(); lastSelKey = p?.kind ? p.kind + ':' + p.id : ''; });

@@ -57,11 +57,16 @@ export const BUILDINGS = Object.freeze([
   // fallback row is what the sim actually reads (measured 2026-09-08: pumps were invisible and the
   // demo's dry habitats stayed below the breeding drive).
   { key: 'pump',       match: ['pump', 'trough'],               upkeep: 130, water: 1 },
+  // before 'shop': 'workshop' contains 'shop' and used to earn like a gift shop
+  { key: 'workshop',   match: ['workshop', 'garage', 'depot'],  upkeep: 80, efficiency: 0.10 },
+  { key: 'feeder',     match: ['feeder', 'feeding'],            upkeep: 85, feed: 10 },
+  { key: 'toilets',    match: ['toilet'],                       upkeep: 140, comfort: 1 },
+  { key: 'parking',    match: ['parking', 'carpark'],           upkeep: 160, parking: 1 },
+  { key: 'house',      match: ['house'],                        upkeep: 115, morale: 0.05 },
   { key: 'shop',       match: ['shop', 'kiosk', 'store', 'souvenir'], upkeep: 60, shop: 1 },
   { key: 'restaurant', match: ['restaurant', 'cafe', 'diner'],  upkeep: 120, lodgeQuality: 0.10, shop: 0.5 },
   { key: 'vet',        match: ['vet', 'clinic', 'hospital'],    upkeep: 150, vet: 1 },
   { key: 'village',    match: ['village', 'housing', 'quarters', 'staff'], upkeep: 100, morale: 0.10 },
-  { key: 'workshop',   match: ['workshop', 'garage', 'depot'],  upkeep: 80, efficiency: 0.10 },
   { key: 'fuel',       match: ['fuel', 'petrol'],               upkeep: 50 },
   { key: 'fence',      match: ['fence'],                        upkeep: 5 },
   { key: 'generic',    match: [],                               upkeep: 50 },
@@ -158,6 +163,9 @@ export const CONST = Object.freeze({
   tourHours: 4,               // hours a day visitor spends in the park
   gateOpen: 7, gateClose: 16, // arrivals window (peak mid-morning)
   lodgeShare: 0.35,           // share of arrivals wanting a lodge night at lodge quality 1
+  buildingBonusCap: 0.2,      // most that staff housing can add to morale, and workshops to efficiency
+  toiletComfort: 0.02,        // visitor satisfaction per toilet block (two count)
+  parkingRelief: 40,          // visitors a car park takes off the crowding
   shopSpend: 4,               // $ per visitor per shop-equivalent at satisfaction 1
   reputationRate: 0.12,       // EMA rate of reputation towards satisfaction
   moraleRate: 0.15,           // EMA rate of staff morale

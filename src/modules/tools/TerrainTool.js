@@ -116,20 +116,17 @@ function applyAt(ctx, S, terrain, x, z, dt) {
     stroke.ops.push({ x, z, r: radius, amount });
     stroke.totalRise = (stroke.totalRise || 0) + Math.abs(amount);
     growTouched(S, forEachTerrainCell(ctx.world, x, z, radius, () => {}));
-    stroke.cost += Math.abs(amount) * radius * radius * 0.5 * COST.terrainPerM3;
+    stroke.cost += Math.abs(amount) * radius * radius * (Math.PI / 3) * COST.terrainPerM3;   // volume under the (1 - d²)² brush
   } else if (mode === 'flatten') {
     if (stroke.flattenH == null) stroke.flattenH = ctx.world.getHeight(x, z);
     captureBefore(ctx, S, x, z, radius, T.heights);
     terrain.flatten(x, z, radius, stroke.flattenH);
-    stroke.cost += radius * radius * 0.35 * COST.terrainPerM3;
   } else if (mode === 'smooth') {
     captureBefore(ctx, S, x, z, radius, T.heights);
     terrain.smooth(x, z, radius, 1);
-    stroke.cost += radius * radius * 0.12 * COST.smoothPerApply;
   } else if (mode === 'paintBiome') {
     captureBefore(ctx, S, x, z, radius, T.biome);
     terrain.paintBiome(x, z, radius, biome);
-    stroke.cost += Math.PI * radius * radius * COST.paintPerM2 * 0.02;
   }
 }
 
@@ -137,7 +134,9 @@ function endStroke(ctx, S) {
   const stroke = S.stroke;
   S.stroke = null;
   if (!stroke) return;
-  const { mode, ops, before, touched, cost } = stroke;
+  const { mode, ops, before, touched } = stroke;
+  // flatten/smooth run every frame of the drag: charge the ground touched, not the frames it took. Painting is free.
+  const cost = mode === 'flatten' || mode === 'smooth' ? before.size * ctx.world.terrain.cell ** 2 * COST.levelPerM2 : stroke.cost;
   if (!touched) return; // nothing actually applied (e.g. terrain absent mid-stroke)
 
   const terrain = ctx.modules.get('terrain');
@@ -151,8 +150,8 @@ function endStroke(ctx, S) {
     const opsSnapshot = ops.slice();
     op = {
       label: `terrain:${mode}`,
-      undo(ctx) { const t = ctx.modules.get('terrain'); if (!t) return; for (let i = opsSnapshot.length - 1; i >= 0; i--) { const o = opsSnapshot[i]; t.raise(o.x, o.z, o.r, -o.amount); } spend(ctx, -cost); },
-      redo(ctx) { const t = ctx.modules.get('terrain'); if (!t) return; for (const o of opsSnapshot) t.raise(o.x, o.z, o.r, o.amount); spend(ctx, cost); },
+      undo(ctx) { const t = ctx.modules.get('terrain'); if (!t) return; for (let i = opsSnapshot.length - 1; i >= 0; i--) { const o = opsSnapshot[i]; t.raise(o.x, o.z, o.r, -o.amount); } spend(ctx, -cost, 'terrain'); },
+      redo(ctx) { const t = ctx.modules.get('terrain'); if (!t) return; for (const o of opsSnapshot) t.raise(o.x, o.z, o.r, o.amount); spend(ctx, cost, 'terrain'); },
     };
   } else {
     const field = mode === 'paintBiome' ? world.terrain.biome : world.terrain.heights;
@@ -164,17 +163,17 @@ function endStroke(ctx, S) {
         const f = mode === 'paintBiome' ? ctx.world.terrain.biome : ctx.world.terrain.heights;
         for (const [i, v] of before) f[i] = v;
         ctx.modules.get('terrain')?.raise(cx, cz, coverR, 0); // zero-amount: forces terrain's own refresh pipeline
-        spend(ctx, -cost);
+        spend(ctx, -cost, 'terrain');
       },
       redo(ctx) {
         const f = mode === 'paintBiome' ? ctx.world.terrain.biome : ctx.world.terrain.heights;
         for (const [i, v] of afterMap) f[i] = v;
         ctx.modules.get('terrain')?.raise(cx, cz, coverR, 0);
-        spend(ctx, cost);
+        spend(ctx, cost, 'terrain');
       },
     };
   }
-  spend(ctx, cost);
+  spend(ctx, cost, 'terrain');
   S.undo.push(op);
   ctx.events.emit('tool:applied', { tool: 'terrain', detail: { mode, radius: S.options.radius, cost: +cost.toFixed(0) } });
 }

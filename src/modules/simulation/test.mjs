@@ -1204,6 +1204,39 @@ console.log('\nPredator–prey stability — type-III saturating predation');
   }
 }
 
+console.log('\nmanagement and buildings');
+{
+  const add = (s, type, n = 1, at = null) => { for (let i = 0; i < n; i++) s.world.buildings.set(`t_${type}${i}`, { id: `t_${type}${i}`, type, x: at?.x ?? 0, z: at?.z ?? 0, w: 8, d: 8, state: 'open' }); s.sim.invalidateCaches(); s.sim.habitatStats.clear(); };
+  const c0 = makeSim(5).sim._buildingCounts();
+  const counts = (type, n) => { const s = makeSim(5); add(s, type, n); return s.sim._buildingCounts(); };
+  assert(counts('workshop', 1).efficiency > c0.efficiency && counts('workshop', 1).shops === c0.shops, 'workshop: adds efficiency, no longer earns like a gift shop');
+  assert(counts('house', 1).morale > c0.morale && counts('house', 9).morale <= 0.2 + 1e-9, 'staff house: lifts morale, capped');
+  const mean = (type, n) => { const s = makeSim(5); if (n) add(s, type, n); s.sim.runDays(30); return s.sim.reports.reduce((a, r) => a + r.satisfaction, 0) / 30; };
+  const sat0 = mean('toilets', 0);
+  assert(mean('toilets', 2) > sat0 + 0.02, 'toilets: visitors are more satisfied');
+  assert(mean('parking', 4) > sat0, 'car parks: less crowding, visitors are more satisfied');
+  const f = makeSim(5), h = [...f.world.habitats.values()][0], res = f.world.grid.res, i = h.cells[Math.floor(h.cells.length / 2)];
+  const before = f.sim._foodFor(h, 'zebra'), lionBefore = f.sim._foodFor(h, 'lion');
+  add(f, 'feeder', 1, f.world.cellCenter(i % res, Math.floor(i / res)));
+  assert(f.sim._foodFor(h, 'zebra') === before + 10 && f.sim._foodFor(h, 'lion') === lionBefore, 'feeding station: 10 more food units for plant-eaters in its habitat, nothing for lions');
+
+  const b = makeSim(6);
+  b.world.economy.cash = -120000; b.sim.runDays(6);
+  assert(b.sim.bankrupt, 'six days at -$120,000 or worse: bankrupt');
+  b.sim.takeLoan(500000); b.sim.runDays(1);
+  assert(!b.sim.bankrupt && b.world.economy.cash > 0, 'a loan that covers the debt lifts the bankruptcy');
+  b.sim.runDays(2);
+  assert(b.sim.getReport().visitors > 0, 'and visitors return');
+
+  const g = makeSim(7), m0 = g.sim.getManagement();
+  g.sim.hire('keeper', 1); g.sim.setWage('guide', 120); g.sim.setTicketPrice(33);
+  const m1 = g.sim.getManagement();
+  assert(m1.staff.keeper.n === m0.staff.keeper.n + 1 && m1.staff.guide.wage === 120 && m1.ticketPrice === 33 && m1.maxLoan === 500000, 'getManagement mirrors staff, wages, ticket price and loan terms');
+  const hid = [...g.sim.pop.keys()].find((k) => (g.sim.pop.get(k).get('zebra')?.n || 0) > 0), z0 = g.sim.count('zebra');
+  g.sim.recordSale('zebra', hid);
+  assert(g.sim.pop.get(hid).get('zebra').left === 0 && g.sim.count('zebra') === z0 - 1, 'recordSale: one fewer zebra, not reported as run away');
+}
+
 const R = base.sim.getReport();
 console.log(`\nbaseline day ${R.day}: cash $${fmt(R.cash)}  income $${fmt(R.income)}  expenses $${fmt(R.expenses)}  visitors ${R.visitors}  sat ${(R.satisfaction * 100).toFixed(0)} %  rep ${(R.reputation * 100).toFixed(0)} %  morale ${(R.morale * 100).toFixed(0)} %  village ${(R.prosperity * 100).toFixed(0)} %  season ${R.season}`);
 console.log('  population: ' + Object.entries(R.population).map(([s, n]) => `${s} ${n} (${(R.happiness[s] * 100).toFixed(0)} %)`).join(', '));

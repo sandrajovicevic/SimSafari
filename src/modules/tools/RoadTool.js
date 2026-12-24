@@ -1,6 +1,6 @@
 // Road tool: click-to-place control points, Catmull-Rom preview ribbon, node/edge snapping,
 // grade warning (>12% shown red, see cursors.js), kind selector, bulldoze mode.
-import { spend } from './common.js';
+import { COST, canAfford, pickEntity, spend } from './common.js';
 
 const SNAP_DIST = 6;
 const DOUBLE_CLICK_MS = 320;
@@ -27,8 +27,11 @@ export const RoadTool = {
     if (!roads || !e.ground) return;
 
     if (S.options.bulldoze) {
+      // the toolbar's Bulldoze card removes buildings too; a building under the cursor wins over the road beside it
+      const hit = pickEntity(ctx, e.ground.x, e.ground.z, { kinds: ['building'] });
+      if (hit) { S.remove('building', hit.id); return; }
       const near = roads.nearestEdge(e.ground.x, e.ground.z, 8);
-      if (near) bulldozeEdge(ctx, S, roads, near.edge.id);
+      if (near) S.remove('road', near.edge.id);
       return;
     }
 
@@ -106,10 +109,8 @@ function pathLength(points) {
   return len;
 }
 
-function roadCost(roads, points, kind) {
-  const rate = roads.KINDS?.[kind]?.cost ?? 1;
-  return pathLength(points) * 22 * rate;
-}
+/** Building cost of a path. (roads.KINDS[kind].cost is a routing weight, not money.) */
+export function roadCost(points, kind) { return pathLength(points) * (COST.roadPerMetre[kind] ?? COST.roadPerMetre.dirt); }
 
 function commitPath(ctx, S, roads) {
   const points = S.road.points;
@@ -117,32 +118,15 @@ function commitPath(ctx, S, roads) {
   if (points.length < 2) return;
   const kind = S.options.kind;
   const pts = points.map((p) => [p.x, p.z]);
-  const cost = roadCost(roads, points, kind);
+  const cost = roadCost(points, kind);
+  if (!canAfford(ctx, cost, 'this road')) return;
   const ids = roads.addRoad(pts, kind) || [];
-  spend(ctx, cost);
+  spend(ctx, cost, 'roads');
   const state = { ids };
   S.undo.push({
     label: 'road:add',
-    undo(ctx) { const r = ctx.modules.get('roads'); if (r) for (const id of state.ids) r.removeRoad(id); spend(ctx, -cost); },
-    redo(ctx) { const r = ctx.modules.get('roads'); if (r) state.ids = r.addRoad(pts, kind) || []; spend(ctx, cost); },
+    undo(ctx) { const r = ctx.modules.get('roads'); if (r) for (const id of state.ids) r.removeRoad(id); spend(ctx, -cost, 'roads'); },
+    redo(ctx) { const r = ctx.modules.get('roads'); if (r) state.ids = r.addRoad(pts, kind) || []; spend(ctx, cost, 'roads'); },
   });
   ctx.events.emit('tool:applied', { tool: 'road', detail: { kind, points: points.length, cost: +cost.toFixed(0), ids } });
-}
-
-function bulldozeEdge(ctx, S, roads, edgeId) {
-  const edge = roads.getEdge(edgeId);
-  if (!edge) return;
-  const pts = [];
-  for (let i = 0; i < edge.points.length; i += 2) pts.push([edge.points[i], edge.points[i + 1]]);
-  const kind = edge.kind, width = edge.width;
-  if (!roads.removeRoad(edgeId)) return;
-  const refund = pathLength(pts.map(([x, z]) => ({ x, z }))) * 22 * (roads.KINDS?.[kind]?.cost ?? 1) * 0.5;
-  spend(ctx, -refund);
-  const state = { ids: [] };
-  S.undo.push({
-    label: 'road:bulldoze',
-    undo(ctx) { const r = ctx.modules.get('roads'); if (r) state.ids = r.addRoad(pts, kind, width) || []; spend(ctx, refund); },
-    redo(ctx) { const r = ctx.modules.get('roads'); if (r) for (const id of state.ids) r.removeRoad(id); spend(ctx, -refund); },
-  });
-  ctx.events.emit('tool:applied', { tool: 'road', detail: { bulldoze: true, edgeId, refund: +refund.toFixed(0) } });
 }

@@ -9,20 +9,21 @@ const DIET_TAG = { predator: 'predator', browser: 'browser', grazer: 'grazer', m
 /** Build the default category list from whatever modules are present. */
 export function defaultCategories(s) {
   const get = (id) => { try { return s.ctx.modules.get(id); } catch { return null; } };
+  const pr = get('tools')?.prices?.() || { terrainPerM3: 2, levelPerM2: 1, roadPerMetre: { dirt: 40, gravel: 110, paved: 260 } };
   const cats = [];
   cats.push({ id: 'select', name: 'Select', icon: 'select', key: 'Esc', tool: null, tip: 'Select tool — click animals, buildings, habitats and roads' });
-  cats.push({ id: 'terrain', name: 'Terrain', icon: 'raise', key: '1', hint: 'Left-drag to sculpt. Hold Shift for a bigger brush.', items: [
-    { id: 'raise', name: 'Raise', icon: 'raise', tool: 'terrain.raise', cost: '$2/m²', desc: 'Push the ground up under the brush.' },
-    { id: 'lower', name: 'Lower', icon: 'lower', tool: 'terrain.lower', cost: '$2/m²', desc: 'Dig the ground down. Dig below the water table for a lake.' },
-    { id: 'flatten', name: 'Flatten', icon: 'flatten', tool: 'terrain.flatten', cost: '$1/m²', desc: 'Level the ground to the height where you started the stroke.' },
-    { id: 'smooth', name: 'Smooth', icon: 'smooth', tool: 'terrain.smooth', cost: '$1/m²', desc: 'Soften bumps and cliffs.' },
+  cats.push({ id: 'terrain', name: 'Terrain', icon: 'raise', key: '1', hint: 'Left-drag to sculpt. [ and ] change the brush size.', items: [
+    { id: 'raise', name: 'Raise', icon: 'raise', tool: 'terrain.raise', cost: `$${pr.terrainPerM3}/m³`, desc: 'Push the ground up under the brush.' },
+    { id: 'lower', name: 'Lower', icon: 'lower', tool: 'terrain.lower', cost: `$${pr.terrainPerM3}/m³`, desc: 'Dig the ground down. Dig below the water table for a lake.' },
+    { id: 'flatten', name: 'Flatten', icon: 'flatten', tool: 'terrain.flatten', cost: `$${pr.levelPerM2}/m²`, desc: 'Level the ground to the height where you started the stroke.' },
+    { id: 'smooth', name: 'Smooth', icon: 'smooth', tool: 'terrain.smooth', cost: `$${pr.levelPerM2}/m²`, desc: 'Soften bumps and cliffs.' },
     { id: 'paint', name: 'Paint biome', icon: 'paint', tool: 'terrain.paint', options: { biome: 0 }, cost: 'free', desc: 'Paint grass, dry grass, dirt, rock or sand.' },
   ] });
-  cats.push({ id: 'roads', name: 'Roads', icon: 'road', key: '2', hint: 'Click to start a road, click again to place a node; right-click to finish.', items: [
-    { id: 'dirt', name: 'Dirt track', icon: 'roadDirt', tool: 'road.dirt', cost: '$40/m', desc: 'Cheap, bumpy; visitors tolerate it for short stretches.' },
-    { id: 'gravel', name: 'Gravel road', icon: 'roadGravel', tool: 'road.gravel', cost: '$110/m', desc: 'Standard safari road. Good comfort, low upkeep.' },
-    { id: 'paved', name: 'Paved road', icon: 'roadPaved', tool: 'road.paved', cost: '$260/m', desc: 'Smooth and fast; required near the lodge and gate.' },
-    { id: 'bulldoze', name: 'Bulldoze', icon: 'bulldoze', tool: 'bulldoze', cost: 'refund 50%', desc: 'Remove roads, buildings or fences.' },
+  cats.push({ id: 'roads', name: 'Roads', icon: 'road', key: '2', hint: 'Click to add points. Double-click or press Enter to finish.', items: [
+    { id: 'dirt', name: 'Dirt track', icon: 'roadDirt', tool: 'road.dirt', cost: `$${pr.roadPerMetre.dirt}/m`, desc: 'Cheap, bumpy; visitors tolerate it for short stretches.' },
+    { id: 'gravel', name: 'Gravel road', icon: 'roadGravel', tool: 'road.gravel', cost: `$${pr.roadPerMetre.gravel}/m`, desc: 'Standard safari road. Good comfort, low upkeep.' },
+    { id: 'paved', name: 'Paved road', icon: 'roadPaved', tool: 'road.paved', cost: `$${pr.roadPerMetre.paved}/m`, desc: 'Smooth and fast; required near the lodge and gate.' },
+    { id: 'bulldoze', name: 'Bulldoze', icon: 'bulldoze', tool: 'bulldoze', cost: 'refund 50%', desc: 'Click a road or building to remove it.' },
   ] });
   cats.push({ id: 'zones', name: 'Zones', icon: 'zone', key: '3', hint: 'Paint cells (4 m). Habitats become enclosures once fenced.', items: [
     { id: 'habitat', name: 'Habitat', icon: 'habitat', tool: 'zone.habitat', cost: 'free', desc: 'Land reserved for animals. Fence it to make an enclosure.' },
@@ -37,12 +38,13 @@ export function defaultCategories(s) {
   // resolved back from an active tool (and, live, placement itself would have gotten no type).
   let blds = null;
   try { blds = get('buildings')?.catalogue?.() || null; } catch { blds = null; }
+  if (Array.isArray(blds)) blds = blds.filter((b) => b.buildable !== false);
   const bList = Array.isArray(blds) ? blds : blds && typeof blds === 'object' ? Object.entries(blds).map(([k, v]) => ({ key: k, ...v })) : BUILDINGS;
   cats.push({ id: 'buildings', name: 'Buildings', icon: 'building', key: '4', hint: 'Click to place, R rotates, right-click cancels.', items: bList.map((b) => {
     const bkey = b.key || b.type || b.id;
     return {
       id: bkey, name: b.name || titleCase(bkey), icon: hasIcon(b.icon) ? b.icon : hasIcon(bkey) ? bkey : 'building',
-      tool: 'building.place', options: { type: bkey }, cost: b.perM ? fmtMoney(b.cost) + '/m' : b.cost, upkeep: b.upkeep, desc: b.desc || b.description || '',
+      tool: 'building.place', options: { type: bkey }, cost: b.perM ? fmtMoney(b.cost) + '/m' : b.cost, upkeep: b.upkeep, desc: b.effect || b.desc || b.description || '',
     };
   }) });
 
@@ -51,7 +53,7 @@ export function defaultCategories(s) {
   let ids = null;
   try { ids = animals?.allSpecies?.() || null; } catch { ids = null; }
   const speciesIds = Array.isArray(ids) && ids.length ? ids.map((x) => (typeof x === 'string' ? x : x.id || x.name)) : SPECIES_ORDER;
-  cats.push({ id: 'animals', name: 'Animals', icon: 'paw', key: '5', hint: 'Click inside a fenced habitat to release a herd.', items: speciesIds.map((sid) => {
+  cats.push({ id: 'animals', name: 'Animals', icon: 'paw', key: '5', hint: 'Click inside a habitat to release one animal.', items: speciesIds.map((sid) => {
     const f = speciesFacts(sid, animals);
     return { id: sid, name: f.name, icon: animalIconName(sid), tool: 'animal.place', options: { species: sid }, cost: f.cost, tag: DIET_TAG[f.diet] || null, tagCls: f.diet === 'predator' ? 'warn' : '', desc: f.desc };
   }) });

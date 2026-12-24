@@ -122,6 +122,7 @@ export default {
     // dying) — batch them instead of a full flood-fill rebuild per animal.
     ctx.events.on('animal:spawned', () => { pendingSpeciesRefresh = true; });
     ctx.events.on('animal:died', () => { pendingSpeciesRefresh = true; });
+    ctx.events.on('animal:moved', () => { pendingSpeciesRefresh = true; });
   },
 
   update(dt, t) {

@@ -43,6 +43,14 @@ function dropVehicle(v) {
 }
 const mgr = { addVehicle, dropVehicle };
 
+// vehicles entering each road today and yesterday: edge id → count (ui's road panel, tools' road-use overlay)
+let useToday = new Map(), useYesterday = new Map(), offDay = null;
+function countEdge(v) {
+  if (v._countedEdge === v.edge) return;
+  v._countedEdge = v.edge;
+  useToday.set(v.edge, (useToday.get(v.edge) || 0) + 1);
+}
+
 function pickAmbientKind(rng) {
   return rng.weighted([{ v: 'safari', w: 4 }, { v: 'minibus', w: 3 }, { v: 'ranger', w: 1.5 }, { v: 'service', w: 1.5 }]);
 }
@@ -151,6 +159,14 @@ const api = {
   /** { from: gateNodeId, stops: [nodeId,...], durationHours } → vehicle id, or null. See README "Tours". */
   startTour(opts) { return graph ? startTourImpl(ctx, kit, graph, mgr, opts) : null; },
   stats() { return { vehicles: vehicles.size, ...(kit ? kit.stats() : {}) }; },
+  /** How busy a road is → { today, yesterday, usage } with usage 0..1 against the busiest road. */
+  edgeUsage(id) {
+    let top = 1;
+    for (const n of useToday.values()) if (n > top) top = n;
+    for (const n of useYesterday.values()) if (n > top) top = n;
+    const today = useToday.get(id) || 0, yesterday = useYesterday.get(id) || 0;
+    return { today, yesterday, usage: Math.max(today, yesterday) / top };
+  },
   /** Which graph backend traffic is actually driving on: 'roads' or 'fallback'. */
   graphBackend() { return graph ? graph.backend : null; },
 };
@@ -166,6 +182,7 @@ export default {
     ctx = c;
     group = new THREE.Group(); group.name = 'traffic';
     ctx.scene.add(group);
+    offDay = ctx.events.on('sim:day', () => { useYesterday = useToday; useToday = new Map(); });
     densityRng = ctx.rng.fork('density');
     try {
       let models = null;
@@ -182,7 +199,7 @@ export default {
     if (!ctx || !kit || !graph) return;
     if (dt > 0.1) dt = 0.1;
     const audioApi = ctx.modules.get('audio');
-    for (let i = 0; i < vehicleArr.length; i++) updateVehicle(ctx, kit, graph, vehicleArr[i], vehicleArr, dt, DUST_COOLDOWN, audioApi);
+    for (let i = 0; i < vehicleArr.length; i++) { updateVehicle(ctx, kit, graph, vehicleArr[i], vehicleArr, dt, DUST_COOLDOWN, audioApi); countEdge(vehicleArr[i]); }
     stepTours(ctx, graph, vehicleArr, mgr, dt);
     const night = nightFactor(ctx.world.time.hour);
     kit.setHeadlightIntensity(night * 2.2);
@@ -194,6 +211,7 @@ export default {
 
   dispose() {
     clearAll();
+    offDay?.(); offDay = null; useToday = new Map(); useYesterday = new Map();
     kit?.dispose();
     spotA?.removeFromParent(); spotB?.removeFromParent();
     spotA = null; spotB = null; spotTargetA = null; spotTargetB = null;

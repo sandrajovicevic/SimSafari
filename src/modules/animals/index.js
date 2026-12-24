@@ -359,6 +359,29 @@ function spawn(species, x, z, count = 1, opts = {}) {
   return ids;
 }
 
+/** Truck one animal elsewhere: it keeps its id, age and sex, and joins its own kind if they are close by. */
+function relocate(id, x, z) {
+  const a = S.byId.get(id);
+  if (!a || !S.world.inBounds(x, z)) return false;
+  const old = S.herds.get(a.herd), here = S.world.grid.habitatId[S.world.cellAt(x, z).index];
+  let herd = null, best = 80;
+  for (const h of S.herds.values()) {
+    if (h.species !== a.species || h === old || !h.members.length) continue;
+    const m = h.members[0], d = Math.hypot(m.x - x, m.z - z);
+    if (d < best && S.world.grid.habitatId[S.world.cellAt(m.x, m.z).index] === here) { best = d; herd = h; }
+  }
+  if (old) { const i = old.members.indexOf(a); if (i >= 0) old.members.splice(i, 1); if (!old.members.length) S.herds.delete(old.id); }
+  herd = herd || newHerd(a._spec, x, z, 25, 1);
+  herd.members.push(a);
+  a.herd = herd.id;
+  a.x = a._tx = x; a.z = a._tz = z; a.y = S.world.getHeight(x, z);
+  a.speed = a._targetSpeed = 0; a._hasTarget = false; a._arrive = null; a._prey = null; a._fleeFrom = null;
+  beh.setState(a, 'idle', S.rng.range(4, 10));
+  snapBlends(a);
+  S.events.emit('animal:moved', { id, species: a.species });
+  return true;
+}
+
 function removeNow(id, reason = 'removed') {
   const a = S.byId.get(id);
   if (!a) return false;
@@ -383,6 +406,8 @@ function remove(id, reason) {
 const api = {
   spawn,
   remove: (id) => remove(id, 'removed'),
+  /** Move one animal to (x, z) → boolean. Emits animal:moved. */
+  relocate,
   clear() {
     for (const a of S.animals.slice()) removeNow(a.id, 'cleared');
     S.herds.clear(); S.water.length = 0;

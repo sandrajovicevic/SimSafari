@@ -5,17 +5,17 @@ import { ZONE } from '../../core/World.js';
 import * as THREE from 'three';
 import { UndoStack } from './UndoStack.js';
 import { RingCursor, RoadRibbon, SelectionMarker } from './cursors.js';
-import { COST, DELETE_CONFIRM_WINDOW, entityPosition, spend } from './common.js';
+import { COST, DELETE_CONFIRM_WINDOW, animalPrice, entityPosition, spend } from './common.js';
 import { SelectTool } from './SelectTool.js';
 import { TerrainTool } from './TerrainTool.js';
-import { RoadTool } from './RoadTool.js';
+import { RoadTool, roadCost } from './RoadTool.js';
 import { ZoneTool } from './ZoneTool.js';
 import { BuildingTool } from './BuildingTool.js';
 import { AnimalTool } from './AnimalTool.js';
 import { PlantTool } from './PlantTool.js';
 import { WildlifeTool } from './WildlifeTool.js';
 import { FireTool } from './FireTool.js';
-import { VegetationOverlay } from './vegoverlay.js';
+import { MapOverlay, RoadUseOverlay } from './overlays.js';
 import { presets, stage } from './showcase.js';
 
 const TOOLS = {
@@ -26,15 +26,26 @@ let ctx = null;
 const S = {
   group: null, undo: null, ring: null, ribbon: null, marker: null,
   current: 'select', toolObj: null, options: {},
-  vegOverlay: null, vegOverlaySticky: false, plantQuote: null,
+  vegOverlay: null, roadOverlay: null, overlay: 'none', overlayAge: 0, plantQuote: null,
   road: { points: [], lastClickT: 0, lastClickPt: null },
   stroke: null, zoneStroke: null,
   pendingDelete: null, // { kind, id, expires }
 };
 S.select = (kind, id) => setSelection(kind, id);
+S.remove = (kind, id) => performDelete(kind, id);
+S.leave = () => activate('select');
 
 let offDown, offUp, offKey, offReq, offOverlay, offVeg;
 let markerTarget = null;
+
+/** Draw whatever the View menu asks for (the plant tool calls this when it lets go of the sheet). */
+S.showOverlay = (planting = S.current === 'plant') => {
+  S.overlayAge = 0;
+  if (S.overlay === 'traffic') S.roadOverlay.show(ctx); else S.roadOverlay.hide();
+  if (planting) S.vegOverlay.show(ctx.world, S.options.plant);
+  else if (S.overlay === 'none' || S.overlay === 'traffic') S.vegOverlay.hide();
+  else S.vegOverlay.show(ctx.world, null, S.overlay);
+};
 
 function setSelection(kind, id) {
   ctx.world.selection.kind = kind || null;
@@ -101,13 +112,18 @@ function performDelete(kind, id) {
   } else if (kind === 'animal') {
     const animals = ctx.modules.get('animals');
     const rec = animals?.get(id);
-    if (!rec || !animals.remove(id)) return;
+    if (!rec) return;
     const species = rec.species, x = rec.x, z = rec.z;
+    const hid = ctx.world.grid.habitatId[ctx.world.cellAt(x, z).index] || 0;
+    if (!animals.remove(id)) return;
+    const price = Math.round(animalPrice(ctx, species) * COST.animalSaleFrac);
+    const book = (c, sign) => { spend(c, -price * sign, 'animal sales'); if (sign > 0) c.modules.get('simulation')?.recordSale?.(species, hid); };
+    book(ctx, 1);
     const state = { ids: [] };
     S.undo.push({
       label: 'delete:animal',
-      undo(ctx) { const a = ctx.modules.get('animals'); if (a) state.ids = a.spawn(species, x, z, 1) || []; },
-      redo(ctx) { const a = ctx.modules.get('animals'); if (a) for (const i of state.ids) a.remove(i); },
+      undo(ctx) { const a = ctx.modules.get('animals'); if (a) state.ids = a.spawn(species, x, z, 1) || []; book(ctx, -1); },
+      redo(ctx) { const a = ctx.modules.get('animals'); if (a) for (const i of state.ids) a.remove(i); book(ctx, 1); },
     });
   } else if (kind === 'road') {
     const roads = ctx.modules.get('roads');
@@ -115,11 +131,13 @@ function performDelete(kind, id) {
     if (!edge || !roads.removeRoad(id)) return;
     const pts = []; for (let i = 0; i < edge.points.length; i += 2) pts.push([edge.points[i], edge.points[i + 1]]);
     const kindName = edge.kind, width = edge.width;
+    const refund = roadCost(pts.map(([x, z]) => ({ x, z })), kindName) * COST.bulldozeRefundFrac;
+    spend(ctx, -refund);
     const state = { ids: [] };
     S.undo.push({
       label: 'delete:road',
-      undo(ctx) { const r = ctx.modules.get('roads'); if (r) state.ids = r.addRoad(pts, kindName, width) || []; },
-      redo(ctx) { const r = ctx.modules.get('roads'); if (r) for (const i of state.ids) r.removeRoad(i); },
+      undo(ctx) { const r = ctx.modules.get('roads'); if (r) state.ids = r.addRoad(pts, kindName, width) || []; spend(ctx, refund); },
+      redo(ctx) { const r = ctx.modules.get('roads'); if (r) for (const i of state.ids) r.removeRoad(i); spend(ctx, -refund); },
     });
   } else {
     ctx.events.emit('ui:notify', { level: 'info', text: `${kind} cannot be bulldozed` });
@@ -158,6 +176,7 @@ function handleToolRequest(req = {}) {
     return;
   }
   if (cat === 'building') { activate('building', { ...o, bulldoze: false }); return; }
+  if (cat === 'animal' && sub === 'move') { activate('animal', { move: o.id }); return; }
   if (cat === 'animal') { activate('animal', o); return; }
   if (cat === 'plant') { activate('plant', { ...o, plant: sub || o.plant || 'red_oat' }); return; }
   if (TOOLS[cat]) { activate(cat, o); return; }
@@ -222,6 +241,10 @@ const api = {
 
   select(kind, id) { setSelection(kind, id); },
   clearSelection() { setSelection(null, null); },
+  /** What the tools charge: { terrainPerM3, levelPerM2, roadPerMetre:{dirt,gravel,paved}, … } (the toolbar cards show these). */
+  prices() { return COST; },
+  /** What another park pays for one animal of a species. */
+  salePrice(species) { return Math.round(animalPrice(ctx, species) * COST.animalSaleFrac); },
   requestDelete() { return requestDelete(); },
 
   get group() { return S.group; },
@@ -242,15 +265,16 @@ export default {
     S.ring = new RingCursor();
     S.ribbon = new RoadRibbon();
     S.marker = new SelectionMarker();
-    S.vegOverlay = new VegetationOverlay();
-    S.vegOverlaySticky = false;
+    S.vegOverlay = new MapOverlay();
+    S.roadOverlay = new RoadUseOverlay();
+    S.overlay = 'none'; S.overlayAge = 0;
     // V2 part 2: authored UI overlay colours escape the pipeline's exposure wash via
     // Materials.withToneMapEscape (colour ÷ exposure while the chain is on, so OutputPass's
     // exposure multiply cancels; divisor 1 with the pipeline off). Overlay materials only.
-    for (const m of [S.ring.mat, S.ribbon.mat, S.ribbon.markMat, S.ribbon.snapMat, S.marker.mat, S.vegOverlay.mat]) {
+    for (const m of [S.ring.mat, S.ribbon.mat, S.ribbon.markMat, S.ribbon.snapMat, S.marker.mat, S.vegOverlay.mat, S.roadOverlay.mat]) {
       ctx.materials.withToneMapEscape(m);
     }
-    S.group.add(S.ring.mesh, S.ribbon.group, S.marker.mesh, S.vegOverlay.mesh);
+    S.group.add(S.ring.mesh, S.ribbon.group, S.marker.mesh, S.vegOverlay.mesh, S.roadOverlay.mesh);
     S.current = 'select'; S.options = {}; S.toolObj = null;
     S.pendingDelete = null;
     markerTarget = null;
@@ -262,13 +286,9 @@ export default {
       try { S.toolObj?.key?.(ctx, S, e); } catch (err) { ctx.log.error(`[tools] ${S.current}.key threw`, err); }
     });
 
-    // ui's View → "Vegetation" overlay (sticky until another overlay is chosen); recolour on writes
-    offOverlay = ctx.events.on('ui:overlay', (p) => {
-      S.vegOverlaySticky = p?.overlay === 'vegetation';
-      if (S.vegOverlaySticky) S.vegOverlay.show(ctx.world, S.current === 'plant' ? S.options.plant : null);
-      else if (S.current !== 'plant') S.vegOverlay.hide();
-    });
-    offVeg = ctx.events.on('vegetation:changed', () => { if (S.vegOverlay?.visible) S.vegOverlay.recolor(); });
+    // ui's View overlays, sticky until another one is chosen. The plant tool borrows the sheet while active.
+    offOverlay = ctx.events.on('ui:overlay', (p) => { S.overlay = p?.overlay || 'none'; S.showOverlay(); });
+    offVeg = ctx.events.on('vegetation:changed', () => { if (S.vegOverlay?.visible && S.vegOverlay.mode === 'vegetation') S.vegOverlay.recolor(); });
 
     offReq = ctx.events.on('tool:request', (r) => { try { handleToolRequest(r); } catch (err) { ctx.log.error('[tools] tool:request handler threw', err); } });
 
@@ -281,6 +301,8 @@ export default {
     if (S.pendingDelete && performance.now() / 1000 > S.pendingDelete.expires) S.pendingDelete = null;
     try { S.toolObj?.update?.(ctx, S, dt); } catch (err) { ctx.log.error(`[tools] ${S.current}.update threw`, err); }
     updateMarker(dt);
+    // animals and trucks move: refresh the live overlays every two seconds while one is on
+    if (S.overlay !== 'none' && S.overlay !== 'vegetation' && (S.overlayAge += dt) > 2) { S.overlayAge = 0; if (S.vegOverlay.visible) S.vegOverlay.recolor(); if (S.roadOverlay.visible) S.roadOverlay.rebuild(ctx); }
   },
 
   tick() {},
@@ -288,7 +310,7 @@ export default {
   dispose() {
     if (!ctx) return;
     offDown?.(); offUp?.(); offKey?.(); offReq?.(); offOverlay?.(); offVeg?.();
-    S.ring?.dispose(); S.ribbon?.dispose(); S.marker?.dispose(); S.vegOverlay?.dispose(); S.vegOverlay = null;
+    S.ring?.dispose(); S.ribbon?.dispose(); S.marker?.dispose(); S.vegOverlay?.dispose(); S.vegOverlay = null; S.roadOverlay?.dispose(); S.roadOverlay = null;
     S.group?.removeFromParent();
     S.group = null; S.undo = null; S.ring = null; S.ribbon = null; S.marker = null;
     S.toolObj = null; markerTarget = null;
