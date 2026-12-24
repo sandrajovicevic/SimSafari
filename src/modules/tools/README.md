@@ -69,7 +69,7 @@ as `tool:request {tool: 'plant.<id>'}`. Click plants one disc through `simulatio
 `maxCover`; `[`/`]` resize 8–64 m. The ring is green when `simulation.plantQuote()` says the disc is affordable,
 red otherwise; each quote (re-priced only when the disc moves by half a 16 m cell) is emitted as
 `tool:preview {tool:'plant', plant, cost, ha, affordable}` for ui's pill. Undo calls `simulation.unplant(token)`
-(exact prior cover restored, cost refunded); redo plants again. While active, `vegoverlay.js` drapes a
+(exact prior cover restored, cost refunded); redo plants again. While active, `overlays.js` drapes a
 vertex-coloured sheet showing that plant's cover / `maxCover`; ui's View → Vegetation (`ui:overlay
 {overlay:'vegetation'}`) keeps it on with total forage (Σ cover × food) instead. Verified 2026-09-26 in the live
 game: aloe disc quoted and charged $92.16 for 0.10 ha, undo refunds to the cent, redo re-charges, 0 console
@@ -121,6 +121,18 @@ poking module-owned state directly:
   keeps working. Known consequence: an undone-then-redone road/building/animal has a **different id**
   than the original (documented in Known gaps).
 * Cost (see below) is refunded/recharged symmetrically inside every op's `undo`/`redo`.
+
+## Player path (2026-12-24)
+
+`node tools/player-path.mjs` plays the real game with mouse and keyboard. It exists because the fidelity scenarios call module
+APIs directly and never noticed that every animal cost $750, that *Relocate* and three of the four overlays did nothing, or that
+the Bulldoze card ignored buildings. What changed:
+
+* Prices: animals cost `simulation.species(id).price`, roads `COST.roadPerMetre`, earthworks by volume, levelling by area. The
+  toolbar reads the same numbers through `prices()`; `salePrice(species)` is what *Sell* pays (60 %). Nothing is bought on credit.
+* `animal` option `move: <id>` relocates one animal (`animals.relocate`), undoable.
+* `overlays.js` (was `vegoverlay.js`): `MapOverlay` modes `vegetation | habitat | happiness`, plus `RoadUseOverlay`.
+  Live overlays refresh every 2 s while shown.
 
 ## Cost model (`common.js` `COST`, `spend()`)
 

@@ -2,17 +2,31 @@
 // scratch math — geometry helpers live in cursors.js.
 
 export const COST = {
-  terrainPerM3: 3.5,       // raise/lower/flatten
-  smoothPerApply: 4,       // flat rate per smooth application (radius-scaled)
-  paintPerM2: 0.6,         // paintBiome
-  roadPerMetre: { dirt: 18, gravel: 32, paved: 65 }, // fallback if roads.KINDS unavailable
-  animal: 750,             // flat release cost per animal
+  // These are the prices on the toolbar cards (ui reads them through tools.prices()).
+  terrainPerM3: 2,         // raise/lower: earth moved
+  levelPerM2: 1,           // flatten/smooth: ground touched, once per stroke
+  roadPerMetre: { dirt: 40, gravel: 110, paved: 260 },
+  animalFallback: 1500,    // only without the simulation, which owns the species price list
+  animalSaleFrac: 0.6,     // share of the price another park pays
   bulldozeRefundFrac: 0.5, // fraction of build cost refunded on bulldoze
 };
 
 export const DELETE_CONFIRM_WINDOW = 3; // seconds a second Delete press has to land
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+/** Price of one animal: the simulation's species table, which the missions are balanced on. */
+export function animalPrice(ctx, species) {
+  const p = ctx.modules.get('simulation')?.species?.(species)?.price;
+  return Number.isFinite(p) ? p : COST.animalFallback;
+}
+
+/** False (with a toast) when the park cannot pay. Free play without a simulation is never refused. */
+export function canAfford(ctx, cost, what) {
+  if (!ctx.modules.get('simulation') || ctx.world.economy.cash >= cost) return true;
+  ctx.events.emit('ui:notify', { level: 'warn', text: `Not enough money: ${what} costs $${Math.round(cost).toLocaleString('en-US')}` });
+  return false;
+}
 
 /** Subtract cost from world.economy.cash, only when a `simulation` module is loaded (per spec).
  * There is no public "spend" API on world.economy (it's owner-written by `simulation`) — this is a

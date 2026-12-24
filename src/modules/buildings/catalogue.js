@@ -14,6 +14,7 @@ export const TYPES = Object.freeze({
     cost: 48000, upkeep: 240, staff: 3, capacity: 0, appeal: 0.30, jobs: 3,
     rules: { roadAccess: 24, maxSlope: 7, allowWater: false, zone: null, flatten: true },
     desc: 'Twin stone piers, a timber lintel carrying the park sign, a thatched ticket kiosk and a boom.',
+    effect: 'Where visitors enter.',
   }),
   lodge: T({
     key: 'lodge', name: 'Safari Lodge', category: 'guest',
@@ -21,6 +22,7 @@ export const TYPES = Object.freeze({
     cost: 320000, upkeep: 1850, staff: 12, capacity: 24, appeal: 0.95, jobs: 12, beds: 24, tier: 'lodge',
     rules: { roadAccess: 30, maxSlope: 9, allowWater: false, zone: null, flatten: true },
     desc: '12 rooms in two wings around a thatched great room on a stone plinth, timber deck and pool.',
+    effect: '24 beds at the top room rate.',
   }),
   tent: T({
     key: 'tent', name: 'Tented Camp Unit', category: 'guest',
@@ -28,6 +30,7 @@ export const TYPES = Object.freeze({
     cost: 13000, upkeep: 95, staff: 0, capacity: 2, appeal: 0.55, jobs: 0, beds: 2, tier: 'tent',
     rules: { roadAccess: 45, maxSlope: 10, allowWater: false, zone: null, flatten: true },
     desc: 'Canvas safari tent with a fly sheet on a raised timber deck.',
+    effect: '2 beds for budget guests.',
   }),
   cottage: T({
     key: 'cottage', name: 'Guest Cottage', category: 'guest',
@@ -35,6 +38,7 @@ export const TYPES = Object.freeze({
     cost: 88000, upkeep: 520, staff: 2, capacity: 6, appeal: 0.75, jobs: 2, beds: 6, tier: 'cottage',
     rules: { roadAccess: 32, maxSlope: 9, allowWater: false, zone: null, flatten: true },
     desc: 'Two-room stone cottage: plastered walls under a corrugated gable, a screened veranda and rain tank.',
+    effect: '6 beds at a middle rate.',
   }),
   restaurant: T({
     key: 'restaurant', name: 'Restaurant & Bar', category: 'food',
@@ -42,6 +46,7 @@ export const TYPES = Object.freeze({
     cost: 125000, upkeep: 720, staff: 6, capacity: 60, appeal: 0.70, jobs: 6,
     rules: { roadAccess: 25, maxSlope: 8, allowWater: false, zone: null, flatten: true },
     desc: 'Open-sided thatched boma with a stone bar, long tables and a fire pit.',
+    effect: 'Better overnight stays and extra income per visitor.',
   }),
   shop: T({
     key: 'shop', name: 'Gift Shop', category: 'retail',
@@ -49,6 +54,7 @@ export const TYPES = Object.freeze({
     cost: 56000, upkeep: 270, staff: 2, capacity: 20, appeal: 0.45, jobs: 2,
     rules: { roadAccess: 22, maxSlope: 8, allowWater: false, zone: null, flatten: true },
     desc: 'Plastered shop with a shaded veranda, display windows and a hanging sign.',
+    effect: 'Extra income per visitor.',
   }),
   ranger: T({
     key: 'ranger', name: 'Ranger Station', category: 'service',
@@ -56,6 +62,7 @@ export const TYPES = Object.freeze({
     cost: 72000, upkeep: 430, staff: 4, capacity: 0, appeal: 0.15, jobs: 4,
     rules: { roadAccess: 30, maxSlope: 9, allowWater: false, zone: null, flatten: true },
     desc: 'Radio mast, solar panels, water tank and a corrugated-iron equipment bay.',
+    effect: 'Lowers the risk of poaching.',
   }),
   clinic: T({
     key: 'clinic', name: 'Veterinary Clinic', category: 'service',
@@ -63,6 +70,7 @@ export const TYPES = Object.freeze({
     cost: 98000, upkeep: 580, staff: 3, capacity: 0, appeal: 0.10, jobs: 3,
     rules: { roadAccess: 26, maxSlope: 8, allowWater: false, zone: null, flatten: true },
     desc: 'Whitewashed treatment block with a covered ambulance bay and a holding pen.',
+    effect: 'Fewer disease outbreaks and fewer deaths from them.',
   }),
   workshop: T({
     key: 'workshop', name: 'Workshop & Garage', category: 'service',
@@ -70,6 +78,7 @@ export const TYPES = Object.freeze({
     cost: 66000, upkeep: 310, staff: 3, capacity: 0, appeal: 0.02, jobs: 3,
     rules: { roadAccess: 20, maxSlope: 9, allowWater: false, zone: null, flatten: true },
     desc: 'Corrugated-iron shed with open vehicle bays, fuel drums and a jib crane.',
+    effect: 'Cheaper upkeep and better roads. Two count.',
   }),
   hide: T({
     key: 'hide', name: 'Hide', category: 'viewing',
@@ -77,6 +86,7 @@ export const TYPES = Object.freeze({
     cost: 27000, upkeep: 150, staff: 0, capacity: 12, appeal: 0.60, jobs: 0,
     rules: { roadAccess: 60, maxSlope: 14, allowWater: false, zone: null, flatten: true },
     desc: 'Viewing shelter on stilts with a slot window, reed screen and access stair.',
+    effect: 'Closer sightings, so happier visitors.',
   }),
   tower: T({
     key: 'tower', name: 'Viewing Tower', category: 'viewing',
@@ -84,6 +94,7 @@ export const TYPES = Object.freeze({
     cost: 44000, upkeep: 210, staff: 0, capacity: 16, appeal: 0.72, jobs: 0,
     rules: { roadAccess: 60, maxSlope: 12, allowWater: false, zone: null, flatten: true },
     desc: 'Braced timber tower, two stair flights and a thatched crow’s nest.',
+    effect: 'Closer sightings, so happier visitors.',
   }),
   pump: T({
     key: 'pump', name: 'Water Pump & Trough', category: 'wildlife',
@@ -91,6 +102,7 @@ export const TYPES = Object.freeze({
     cost: 19000, upkeep: 130, staff: 0, capacity: 0, appeal: 0.20, jobs: 0, water: 1,
     rules: { roadAccess: 0, maxSlope: 12, allowWater: false, zone: null, flatten: true },
     desc: 'Multi-blade windpump, header tank and a concrete drinking trough.',
+    effect: 'Waters the habitat it stands in.',
   }),
   feeder: T({
     key: 'feeder', name: 'Feeding Station', category: 'wildlife',
@@ -98,6 +110,7 @@ export const TYPES = Object.freeze({
     cost: 9500, upkeep: 85, staff: 0, capacity: 0, appeal: 0.15, jobs: 0, food: 1,
     rules: { roadAccess: 0, maxSlope: 14, allowWater: false, zone: null, flatten: true },
     desc: 'Raised hay crib under a small thatch canopy with a salt lick.',
+    effect: 'Extra food for every plant-eater in the habitat it stands in.',
   }),
   house: T({
     key: 'house', name: 'Staff House', category: 'staff',
@@ -105,6 +118,7 @@ export const TYPES = Object.freeze({
     cost: 23000, upkeep: 115, staff: 0, capacity: 0, appeal: 0.05, jobs: 0, houses: 4,
     rules: { roadAccess: 40, maxSlope: 10, allowWater: false, zone: null, flatten: true },
     desc: 'Village house: rendered walls, a corrugated or thatched roof and a shaded stoep.',
+    effect: 'Better staff morale. Four count.',
   }),
   toilets: T({
     key: 'toilets', name: 'Toilets', category: 'infra',
@@ -112,6 +126,7 @@ export const TYPES = Object.freeze({
     cost: 21000, upkeep: 140, staff: 1, capacity: 8, appeal: 0.12, jobs: 1,
     rules: { roadAccess: 25, maxSlope: 8, allowWater: false, zone: null, flatten: true },
     desc: 'Small block with two doors, a vent pipe and a header tank.',
+    effect: 'Happier visitors. Two count.',
   }),
   parking: T({
     key: 'parking', name: 'Car Park', category: 'infra',
@@ -119,13 +134,16 @@ export const TYPES = Object.freeze({
     cost: 42000, upkeep: 160, staff: 0, capacity: 40, appeal: 0.05, jobs: 0,
     rules: { roadAccess: 14, maxSlope: 5, allowWater: false, zone: null, flatten: true },
     desc: 'Gravel bay with timber kerbs, bollards and a shade tree island.',
+    effect: 'Relieves crowding on busy days.',
   }),
   fencegate: T({
     key: 'fencegate', name: 'Fence Gate', category: 'infra',
     w: 7, d: 2.4, height: 3.0, builder: 'fencegate',
+    buildable: false,   // zoning opens fences where roads cross, so this never did anything: kept out of the build menu
     cost: 6500, upkeep: 45, staff: 0, capacity: 0, appeal: 0.0, jobs: 0,
     rules: { roadAccess: 12, maxSlope: 12, allowWater: false, zone: null, flatten: true },
     desc: 'Two braced posts and a swing gate through a habitat fence line.',
+    effect: 'Decorative: fences open for roads by themselves.',
   }),
 });
 
@@ -136,7 +154,8 @@ export function catalogueRows() {
   return TYPE_KEYS.map((k) => {
     const t = TYPES[k];
     return {
-      key: t.key, name: t.name, category: t.category, desc: t.desc,
+      key: t.key, name: t.name, category: t.category, desc: t.desc, effect: t.effect,
+      buildable: t.buildable !== false,
       w: t.w, d: t.d, height: t.height,
       cost: t.cost, upkeep: t.upkeep, staff: t.staff, capacity: t.capacity, appeal: t.appeal,
       beds: t.beds || 0, houses: t.houses || 0, jobs: t.jobs || 0,

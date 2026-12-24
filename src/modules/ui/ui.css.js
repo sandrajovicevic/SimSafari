@@ -146,6 +146,19 @@ export const CSS = `
 .sf .satbar { width: 54px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.12); overflow: hidden; margin-top: 3px; }
 .sf .satbar i { display: block; height: 100%; border-radius: 3px; background: var(--good); }
 
+/* narrow windows: tighten the bar so its buttons stay on screen at 1280 px */
+@media (max-width: 1480px) {
+  .sf .topbar .tb-seg { padding: 0 9px; gap: 6px; }
+  .sf .cash .val { font-size: 15px; min-width: 76px; }
+  .sf .clock { gap: 8px; }
+  .sf .speed button { width: 26px; }
+  .sf .satbar { width: 44px; }
+  .sf .tb-btns { gap: 2px; }
+  .sf .tb-btns .btn { padding: 0 7px; }
+  .sf .park .name { max-width: 120px; }
+  .sf .park .sub { display: none; }
+}
+
 /* ---------- toolbar ---------- */
 /* left/right (not left:50%+transform) so the whole toolbar — cats bar and item panel alike — stays
  * clear of the minimap (216px wide + 12px inset) and, via :has(), the side panel (344px + inset)
@@ -171,7 +184,7 @@ export const CSS = `
 .sf .card.on .card-ic { color: var(--accent); }
 .sf .card-ic { width: 40px; height: 40px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); color: #d9e0e8; }
 .sf .card-ic .ic { width: 26px; height: 26px; }
-.sf .card-n { font-size: 11.5px; font-weight: 600; text-align: center; line-height: 1.15; height: 27px; display: flex; align-items: center; overflow: hidden; }
+.sf .card-n { color: var(--text); font-size: 11.5px; font-weight: 600; text-align: center; line-height: 1.15; height: 27px; display: flex; align-items: center; overflow: hidden; }
 .sf .card-c { font-size: 11px; color: var(--muted); margin-top: auto; }
 .sf .card-c.free { color: var(--good); }
 .sf .card .key { position: absolute; top: 5px; right: 5px; margin: 0; padding: 0 4px; min-width: 16px; font-size: 9px; line-height: 13px; opacity: 0.85; }
@@ -348,6 +361,17 @@ export const CSS = `
 .sf .gameover .panel { width: 480px; padding: 24px; text-align: center; }
 .sf .gameover h2 { margin: 0 0 8px; font-size: 22px; }
 /* ---------- objectives panel (Wave P3) ---------- */
+.sf .mg-row { display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(190px, 1fr); align-items: center; gap: 14px; padding: 9px 0; }
+.sf .mg-row + .mg-row { border-top: 1px solid var(--line); }
+.sf .mg-row .k b { font-weight: 600; font-size: 13px; }
+.sf .mg-row .k small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+.sf .mg-row .k small.low { color: var(--bad); }
+.sf .mg-step { display: inline-flex; align-items: center; gap: 6px; }
+.sf .mg-step b { min-width: 26px; text-align: center; font-size: 14px; }
+.sf .mg-step .btn { width: 28px; height: 28px; padding: 0; justify-content: center; font-size: 16px; line-height: 1; }
+.sf .mg .slider .v { width: 58px; }
+.sf .mg .note { color: var(--muted); font-size: 11.5px; margin: 6px 0 0; }
+.sf .mg .actions { padding-top: 8px; }
 .sf .obj-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sf .obj-card { background: rgba(255,255,255,0.04); border: 1px solid var(--line); border-radius: var(--r-s); padding: 12px 14px; display: flex; flex-direction: column; }
 .sf .obj-card .actions { padding-top: 10px; margin-top: auto; }

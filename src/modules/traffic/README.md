@@ -85,6 +85,9 @@ sight; 16 vs 16, 6 vs 19, 16 vs 22 where it already lined the road — even with
 herd offers more stops than one gathered onto a single spot. The boost was removed; `checkSighting`
 is back to its pre-P5 form (`docs/requests/p5.md` #5). Licks act on happiness and herd placement only.
 
+`edgeUsage(id)` → `{ today, yesterday, usage 0..1 }` counts vehicles entering each road (2026-12-24); it feeds ui's road panel
+and tools' road-use overlay.
+
 ## Known gaps (honest)
 
 * **Open game viewer, 2026-12-24.** The safari truck is the vinish.dev pickup cut open, with rows of 3, 3 and 2:

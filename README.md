@@ -69,8 +69,9 @@ work. Most of it was done with Claude Code, and some with Z Code.
 
 - **A living food web.** 12 animal species and 10 plants. Overgraze a habitat and its food runs out; remove the prey
   and the lions starve a few weeks later.
-- **Hands-on park building.** Sculpt terrain, lay dirt, gravel and paved roads, paint fenced habitats, and place 17
+- **Hands-on park building.** Sculpt terrain, lay dirt, gravel and paved roads, paint fenced habitats, and place 16
   kinds of buildings, with 64 steps of undo.
+- **A business to run.** Set ticket and room prices, hire and pay staff, and borrow from the bank when you must.
 - **Safari tours.** Open trucks carry guests around the park and stop when they spot animals. Good sightings raise
   satisfaction, which builds your reputation, which brings more visitors.
 - **Things go wrong.** Droughts, wildfires, disease, locusts, poachers and bad press, with tools to fight back.
@@ -160,9 +161,10 @@ inspect it.
    habitat's *Food* section shows who is short.
 4. **Add water.** Press <kbd>4</kbd> and place a *Water Pump & Trough* in any dry habitat. Lack of water is the usual
    reason a habitat scores badly.
-5. **Grow the park.** Press <kbd>3</kbd> and paint a new habitat, which fences itself. Connect it with a road
+5. **Check your team.** Press <kbd>P</kbd>. If a job is short-handed, hire someone. Set your ticket price here too.
+6. **Grow the park.** Press <kbd>3</kbd> and paint a new habitat, which fences itself. Connect it with a road
    (<kbd>2</kbd>), then release animals inside it (<kbd>5</kbd>, one per click).
-6. **Let a day pass.** Press <kbd>.</kbd> to speed up. The daily report opens at the start of each day and shows where
+7. **Let a day pass.** Press <kbd>.</kbd> to speed up. The daily report opens at the start of each day and shows where
    the money went.
 
 A game day lasts 8 minutes at normal speed, about 2 min 40 s at 3× and 48 seconds at 10×.
@@ -189,7 +191,10 @@ flowchart TB
 - **Predators need prey in the same habitat.** Lions eat zebra, wildebeest, buffalo, impala and warthog. Cheetahs eat
   impala, warthog and ostrich.
 - **Visitors pay** for tickets, rooms and shops. Variety and close sightings keep them satisfied.
-- **Bankruptcy** follows if your balance stays below −$50,000 for five days in a row.
+- **Staff keep it running.** Too few keepers and animals suffer; too few rangers and poachers move in. Letting people go
+  damages the village's trust for weeks.
+- **Bankruptcy** closes the gate if your balance stays below −$50,000 for five days in a row. Borrow or sell animals to
+  get back above zero and visitors return.
 
 ### Missions
 
@@ -210,25 +215,27 @@ Press <kbd>G</kbd> to pick one. Each has a deadline and awards up to three stars
 | Wildfire | Burns plants and buildings in the dry season | <kbd>8</kbd>: cut a firebreak or drop water |
 | Locusts | Eat grass and shrubs after a drought breaks | <kbd>9</kbd>: spray the swarm |
 | Disease | One species falls ill and vet costs rise | Build a veterinary clinic and avoid overcrowding |
-| Poachers | Kill valuable animals | Build a ranger station. The liaison warns you when the risk rises |
+| Poachers | Kill valuable animals | Hire rangers and build a ranger station. The liaison warns you when the risk rises |
 
 <details>
 <summary><b>Animals: what they need</b></summary>
 
-| Animal | Diet | Prefers | Space each |
-|---|---|---|---|
-| Elephant | Mixed | Trees and water | 5,000 m² |
-| Giraffe | Browser | Plenty of trees | 3,500 m² |
-| Zebra | Grazer | Open grass, some water | 1,200 m² |
-| Wildebeest | Grazer | Open grass, some water | 900 m² |
-| Buffalo | Grazer | Grass close to water | 1,500 m² |
-| Rhino | Grazer | Grass, some water and cover | 5,000 m² |
-| Hippo | Grazer | Water above all | 1,000 m² |
-| Impala | Browser | Grass and trees mixed | 500 m² |
-| Warthog | Mixed | Grass with some cover | 600 m² |
-| Ostrich | Mixed | Open, dry grassland | 1,200 m² |
-| Lion | Predator | Prey, space and cover | 9,000 m² |
-| Cheetah | Predator | Prey and wide open grass | 12,000 m² |
+| Animal | Price | Diet | Prefers | Space each |
+|---|---:|---|---|---|
+| Elephant | $12,000 | Mixed | Trees and water | 5,000 m² |
+| Giraffe | $6,000 | Browser | Plenty of trees | 3,500 m² |
+| Zebra | $1,500 | Grazer | Open grass, some water | 1,200 m² |
+| Wildebeest | $1,000 | Grazer | Open grass, some water | 900 m² |
+| Buffalo | $2,500 | Grazer | Grass close to water | 1,500 m² |
+| Rhino | $15,000 | Grazer | Grass, some water and cover | 5,000 m² |
+| Hippo | $7,000 | Grazer | Water above all | 1,000 m² |
+| Impala | $500 | Browser | Grass and trees mixed | 500 m² |
+| Warthog | $400 | Mixed | Grass with some cover | 600 m² |
+| Ostrich | $900 | Mixed | Open, dry grassland | 1,200 m² |
+| Lion | $9,000 | Predator | Prey, space and cover | 9,000 m² |
+| Cheetah | $8,000 | Predator | Prey and wide open grass | 12,000 m² |
+
+Selling an animal pays 60% of its price.
 
 </details>
 
@@ -265,15 +272,14 @@ Grass spreads quickly, shrubs slowly and trees very slowly.
 | Gift Shop | $56,000 | $270 | Extra income per visitor |
 | Ranger Station | $72,000 | $430 | Lowers the poaching risk |
 | Veterinary Clinic | $98,000 | $580 | Fewer outbreaks, fewer deaths |
-| Workshop & Garage | $66,000 | $310 | Currently earns like a gift shop ([why](#known-limitations)) |
+| Workshop & Garage | $66,000 | $310 | Cheaper upkeep and better roads. Two count |
 | Hide | $27,000 | $150 | Closer sightings, happier visitors |
 | Viewing Tower | $44,000 | $210 | Closer sightings, happier visitors |
 | Water Pump & Trough | $19,000 | $130 | Waters the whole habitat it stands in |
-| Feeding Station | $9,500 | $85 | Decoration only for now |
-| Staff House | $23,000 | $115 | Decoration only for now |
-| Toilets | $21,000 | $140 | Decoration only for now |
-| Car Park | $42,000 | $160 | Decoration only for now |
-| Fence Gate | $6,500 | $45 | Decoration only for now |
+| Feeding Station | $9,500 | $85 | Extra food for every plant-eater in its habitat |
+| Staff House | $23,000 | $115 | Better staff morale. Four count |
+| Toilets | $21,000 | $140 | Happier visitors. Two count |
+| Car Park | $42,000 | $160 | Less crowding on busy days |
 
 Select a building and press *Demolish* to get half its price back.
 
@@ -281,6 +287,9 @@ Select a building and press *Demolish* to get half its price back.
 
 ![Camp and advisors](docs/images/ui-camp.jpg)
 *Press <kbd>C</kbd> to set room rates and hear from your advisors.*
+
+![Park management](docs/images/ui-manage.jpg)
+*Press <kbd>P</kbd> to set ticket prices, staff and wages, or to borrow money.*
 
 ## Controls
 
@@ -302,19 +311,20 @@ Select a building and press *Demolish* to get half its price back.
 | Slower / faster | <kbd>,</kbd> / <kbd>.</kbd> | Objectives | <kbd>G</kbd> |
 | Daily report | <kbd>J</kbd> | Camp and advisors | <kbd>C</kbd> |
 | Field guide | <kbd>B</kbd> | Show or hide minimap | <kbd>M</kbd> |
-| Close or cancel | <kbd>Esc</kbd> | Hide the interface | <kbd>H</kbd> |
+| Park management | <kbd>P</kbd> | Hide the interface | <kbd>H</kbd> |
+| Close or cancel | <kbd>Esc</kbd> | | |
 
 ### Building
 
 | Key | Toolbar | How to use it |
 |---|---|---|
 | <kbd>1</kbd> | Terrain | Hold and drag to raise, lower, flatten, smooth or paint |
-| <kbd>2</kbd> | Roads | Click to add points. **Double-click or press <kbd>Enter</kbd> to finish.** <kbd>Backspace</kbd> removes the last point |
+| <kbd>2</kbd> | Roads | Click to add points. **Double-click or press <kbd>Enter</kbd> to finish.** <kbd>Backspace</kbd> removes the last point. *Bulldoze* removes roads and buildings |
 | <kbd>3</kbd> | Zones | Hold and drag to paint. Habitats fence themselves |
 | <kbd>4</kbd> | Buildings | Click to place, <kbd>R</kbd> to rotate |
 | <kbd>5</kbd> | Animals | Click inside a habitat to release one animal |
 | <kbd>6</kbd> | Plants | Click to plant a patch |
-| <kbd>7</kbd> | View | *Vegetation* shows how much food is on the ground |
+| <kbd>7</kbd> | View | Map overlays: habitat quality, animal happiness, vegetation and road use |
 | <kbd>8</kbd> | Fire | Drag a firebreak, or click to drop water |
 | <kbd>9</kbd> | Wildlife | Place a salt lick, or spray locusts |
 
@@ -436,13 +446,14 @@ SimSafari/
 | `npm run dev` | Development server with live reload |
 | `npm run build` | Production build in `dist/` |
 | `npm run lint` | Project rules, such as no unseeded randomness and no cross-module imports |
-| `node src/modules/simulation/test.mjs` | Simulation tests (254) |
+| `node src/modules/simulation/test.mjs` | Simulation tests (264) |
 | `node tools/guide-animals.test.mjs` | Field guide animal tests (124) |
 | `node tools/guide-ui.test.mjs` | Field guide and quiz tests (61) |
 | `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available. Needs the dev server running |
+| `node tools/player-path.mjs` | Plays the real game with mouse and keyboard and checks the results. Needs the dev server running |
 | `npm run shot -- --module terrain --preset overview` | Screenshot of one module. Needs the dev server running |
 
-The last two need a browser: run `npx playwright install chromium` once.
+The last three need a browser: run `npx playwright install chromium` once.
 
 Every module also has a showcase you can open on its own, for example
 `http://127.0.0.1:5173/?module=animals&preset=overview`.
@@ -452,14 +463,6 @@ Lint, build and the simulation tests run on every pull request.
 ## Known limitations
 
 - **No saving.** Every reload starts over.
-- **Ticket prices, staff, wages and loans can't be changed in the game yet.** The simulation supports them, but there
-  are no controls. Room rates can be changed.
-- **Some prices shown on toolbar cards are wrong.** Every animal costs a flat $750 to release, whatever its card says,
-  and selling one pays nothing. Terrain and road charges also differ from their cards.
-- **Some buildings don't do their job yet.** The feeding station, staff house, toilets, car park and fence gate cost
-  money but change nothing. The workshop is mistaken for a gift shop, so it adds shop income instead of efficiency.
-- **Some buttons do nothing yet.** Of the map overlays only *Vegetation* works, and *Relocate* on the animal panel has
-  no effect.
 - **Desktop only.** There is no touch or small-screen layout.
 - **Frame rate hasn't been measured across graphics cards.** Reports are very welcome.
 - **Visual rough edges.** Cliff tops are jagged, and all truck guests share one body model.

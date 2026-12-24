@@ -83,6 +83,10 @@ const api = {
   setTicketPrice: (p) => sim?.setTicketPrice(p),
   takeLoan: (amount) => sim?.takeLoan(amount) ?? 0,
   repayLoan: (amount) => sim?.repayLoan(amount) ?? 0,
+  /** Snapshot for the management panel: { staff:{role:{label,n,wage,refWage,need,…}}, ticketPrice, fairPrice, loans, maxLoan, interestPerDay, … }. */
+  getManagement: () => sim?.getManagement() ?? null,
+  /** Take one sold animal off the books (tools calls this when it removes an animal for money). */
+  recordSale: (species, habitatId) => sim?.recordSale(species, habitatId),
   /** Charge (positive) or refund (negative) `amount` against cash — the public economy API other
    * modules use instead of writing world.economy.cash (docs/requests/tools.md #1). */
   spend: (amount, reason) => (sim ? sim.spend(amount, reason) : null),

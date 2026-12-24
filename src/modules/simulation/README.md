@@ -67,6 +67,9 @@ getHistory(days=60) → {day, cash, income, expenses, visitors}[]
 getVisitorSatisfaction() → number                 // 0..1
 setTicketPrice(p)                                 // clamped 0..500
 takeLoan(amount) / repayLoan(amount)              // ~0.0004/day interest accrual
+getManagement() → { staff:{role:{label,n,wage,refWage,need,covers,per}}, morale, bankrupt, ticketPrice, fairPrice,
+                    loans, maxLoan, interestPerDay, cash }   // 2026-12-24: what ui's management panel shows
+recordSale(species, habitatId)                    // take one sold animal off the books (not 'left')
 hire(role, n=1) / fire(role, n=1)                 // 'ranger' 'keeper' 'guide' 'maintenance' 'lodge'
 setWage(role, wage) / staffRoles() → string[]
 spend(amount, reason) → cash | null               // charge (+) / refund (−) — the public economy API
@@ -144,7 +147,10 @@ stresses, and the locust stats slice from `LocustSwarms.stats()`).
 
 Key balance numbers (tables.js): base arrivals 100/day at reputation 0.5; reference price 25 with
 elasticity 1.3 (the price factor clamps at 2.0, i.e. ≈$12 and below all arrive the same); group size
-4 per vehicle; tours 4 h; gate open 7–16; bankruptcy at cash < −50,000 for 5 consecutive days;
+4 per vehicle; tours 4 h; gate open 7–16; bankruptcy at cash < −50,000 for 5 consecutive days, lifted once cash is back at 0 or above
+(2026-12-24; it used to be permanent); building effects: workshop +0.10 efficiency, staff house +0.05 morale (each
+capped at 0.2), toilets +0.02 satisfaction (two count), car park 40 visitors of crowding relief, feeding station 10 food
+units per plant-eating species in its habitat;
 animals migrate after 3 consecutive days unhappy (< 0.30); breeding drive ramps from happiness 0.45
 to full at 0.75 (round-3 retune: the old hard 0.5 gate × the old 0.0015–0.008/day breed rates
 measured 0 births in the demo's first month — births per animal per day at full happiness now

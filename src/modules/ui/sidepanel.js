@@ -107,8 +107,8 @@ export function createSidePanel(root, s) {
     body.appendChild(el('div.actions', null,
       el('button.btn.primary', { 'data-tip': 'Move the camera to this animal', onclick: () => focusAt(a.x, a.z, 32, 18) }, icon('focus'), 'Follow'),
       el('button.btn', { 'data-tip': 'Open the field guide on this species', onclick: () => s.api.openPanel('guide', { species: a.species }) }, icon('book'), 'Guide'),
-      el('button.btn', { 'data-tip': 'Move to another habitat', onclick: () => s.requestTool('animal.move', { id }, { name: 'Move ' + f.name, icon: 'paw' }) }, icon('pin'), 'Relocate'),
-      el('button.btn.danger', { 'data-tip': 'Sell to another park for ' + fmtMoney(Math.round(f.cost * 0.6)), onclick: () => s.ctx.events.emit('tool:request', { tool: 'animal.sell', options: { id } }) }, icon('coin'), 'Sell')));
+      el('button.btn', { 'data-tip': 'Then click in the habitat it should live in', onclick: () => s.requestTool('animal.move', { id }, { name: 'Move ' + f.name, icon: 'paw' }) }, icon('pin'), 'Relocate'),
+      el('button.btn.danger', { 'data-tip': 'Sell to another park for ' + fmtMoney(s.ctx.modules.get('tools')?.salePrice?.(a.species) ?? f.cost * 0.6), onclick: () => s.ctx.events.emit('tool:request', { tool: 'animal.sell', options: { id } }) }, icon('coin'), 'Sell')));
     return true;
   }
 
@@ -178,12 +178,14 @@ export function createSidePanel(root, s) {
     const len = roadLength(e);
     setHeader('road', titleCase(e.kind || 'dirt') + ' road', fmtDist(len) + ' · ' + (e.width || 5) + ' m wide', deselect);
     clear(body); live = [];
-    const usage = clamp01(e.traffic ?? e.usage ?? 0);
-    const cost = { dirt: 40, gravel: 110, paved: 260 }[e.kind] || 40;
-    body.appendChild(section('Traffic', 'traffic', barRow('traffic', 'Usage', usage, { color: 'var(--info)' }),
-      el('div.kv', null, el('span.muted', { text: 'Vehicles today' }), el('b', { text: fmtInt(e.vehiclesToday ?? Math.round(usage * 40)) })),
+    const read = () => s.ctx.modules.get('traffic')?.edgeUsage?.(id) || { today: 0, usage: 0 };
+    const use = read(), bar = barRow('traffic', 'Usage', use.usage, { color: 'var(--info)' }), today = el('b', { text: fmtInt(use.today) });
+    live.push(() => { const u = read(); bar._set(u.usage); today.textContent = fmtInt(u.today); });
+    const perKm = { dirt: 40, gravel: 70, paved: 120 }[e.kind] || 40;   // simulation tables.js ROADS
+    body.appendChild(section('Traffic', 'traffic', bar,
+      el('div.kv', null, el('span.muted', { text: 'Vehicles today' }), today),
       el('div.kv', null, el('span.muted', { text: 'Comfort' }), el('b', { text: { dirt: 'Bumpy', gravel: 'Good', paved: 'Smooth' }[e.kind] || 'Bumpy' })),
-      el('div.kv', null, el('span.muted', { text: 'Upkeep' }), el('b', { text: fmtMoney(Math.round(len * cost * 0.004)) + ' / day' }))));
+      el('div.kv', null, el('span.muted', { text: 'Upkeep' }), el('b', { text: fmtMoney(len / 1000 * perKm) + ' / day' }))));
     body.appendChild(el('div.actions', null,
       el('button.btn.primary', { onclick: () => { const p = e.points || []; const m = p.length >= 2 ? Math.floor(p.length / 4) * 2 : 0; focusAt(p[m] ?? 0, p[m + 1] ?? 0, 90, 30); } }, icon('focus'), 'Focus'),
       el('button.btn', { onclick: () => s.requestTool('road.paved', null, { name: 'Paved road', icon: 'roadPaved' }) }, icon('roadPaved'), 'Upgrade'),

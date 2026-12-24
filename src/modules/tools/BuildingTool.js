@@ -1,6 +1,6 @@
 // Building tool: ghost preview from buildings.preview(), validity colouring from canPlace(),
 // rotation (R / shift+R), place on click, bulldoze mode.
-import { COST, pickEntity, spend } from './common.js';
+import { COST, pickEntity, spend, canAfford } from './common.js';
 
 export const BuildingTool = {
   id: 'building',
@@ -27,16 +27,17 @@ export const BuildingTool = {
     if (!type) return;
     const chk = buildings.canPlace(type, e.ground.x, e.ground.z, S.options.rot);
     if (!chk.ok) { ctx.events.emit('ui:notify', { level: 'warn', text: `cannot place ${type}: ${chk.reasons.join(', ')}` }); return; }
+    const cost = buildings.getType(type)?.cost || 0;
+    if (!canAfford(ctx, cost, buildings.getType(type)?.name || type)) return;
     const id = buildings.place(type, e.ground.x, e.ground.z, S.options.rot);
     if (!id) return;
-    const cost = buildings.getType(type)?.cost || 0;
-    spend(ctx, cost);
+    spend(ctx, cost, 'buildings');
     const rec = buildings.get(id);
     const state = { id };
     S.undo.push({
       label: 'building:place',
-      undo(ctx) { const b = ctx.modules.get('buildings'); if (b) b.remove(state.id); spend(ctx, -cost); },
-      redo(ctx) { const b = ctx.modules.get('buildings'); if (b) state.id = b.place(type, rec.x, rec.z, rec.rot, { force: true }); spend(ctx, cost); },
+      undo(ctx) { const b = ctx.modules.get('buildings'); if (b) b.remove(state.id); spend(ctx, -cost, 'buildings'); },
+      redo(ctx) { const b = ctx.modules.get('buildings'); if (b) state.id = b.place(type, rec.x, rec.z, rec.rot, { force: true }); spend(ctx, cost, 'buildings'); },
     });
     ctx.events.emit('tool:applied', { tool: 'building', detail: { type, id, cost } });
   },
@@ -61,7 +62,7 @@ function bulldoze(ctx, S, buildings, id) {
   if (!rec) return;
   if (!buildings.remove(id)) return;
   const refund = (rec.cost || 0) * COST.bulldozeRefundFrac;
-  spend(ctx, -refund);
+  spend(ctx, -refund, 'buildings');
   if (ctx.world.selection.kind === 'building' && ctx.world.selection.id === id) {
     ctx.world.selection.kind = null; ctx.world.selection.id = null;
     ctx.events.emit('selection:changed', { kind: null, id: null });
@@ -72,11 +73,11 @@ function bulldoze(ctx, S, buildings, id) {
     undo(ctx) {
       const b = ctx.modules.get('buildings'); if (!b) return;
       state.id = b.place(rec.type, rec.x, rec.z, rec.rot, { force: true });
-      spend(ctx, refund);
+      spend(ctx, refund, 'buildings');
     },
     redo(ctx) {
       const b = ctx.modules.get('buildings'); if (!b) return;
-      b.remove(state.id); spend(ctx, -refund);
+      b.remove(state.id); spend(ctx, -refund, 'buildings');
     },
   });
   ctx.events.emit('tool:applied', { tool: 'building', detail: { bulldoze: true, type: rec.type, refund } });
