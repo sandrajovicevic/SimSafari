@@ -268,6 +268,9 @@ Select a building and press *Demolish* to get half its price back.
 ![Camp and advisors](docs/images/ui-camp.jpg)
 *Press <kbd>C</kbd> to set room rates and hear from your advisors.*
 
+![Park management](docs/images/ui-manage.jpg)
+*Press <kbd>P</kbd> to set ticket prices, staff and wages, or to borrow money.*
+
 ## Controls
 
 ### Camera
