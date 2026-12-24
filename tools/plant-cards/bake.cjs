@@ -1,0 +1,27 @@
+const {chromium}=require('playwright'),http=require('http'),fs=require('fs'),path=require('path');const sharp=require('./gt/node_modules/sharp');
+const srv=http.createServer((q,r)=>{const f=path.join(process.cwd(),decodeURIComponent(q.url.split('?')[0]));fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':/\.js$/.test(f)?'text/javascript':/html$/.test(f)?'text/html':/png$/.test(f)?'image/png':/jpg$/.test(f)?'image/jpeg':'application/octet-stream'});r.end(d)})}).listen(8098);
+let seed=7;const rnd=(a=0,b=1)=>{seed=(seed*1664525+1013904223)>>>0;return a+(b-a)*seed/4294967296};const pick=(a)=>a[Math.floor(rnd()*a.length)];
+const grass=(n,w,o={})=>{const it=[];for(let i=0;i<n;i++){const u=(rnd()+rnd()-1);it.push({n:pick(o.k||['mid_a','mid_c','large_a','large_b','large_c','small_a','mid_b']),x:u*w*.42,z:rnd(-.08,.08),s:rnd(1.1,1.9)*(o.s||1)*(1-Math.abs(u)*.35),yaw:rnd(0,6.28),roll:-u*rnd(.2,.55),pitch:rnd(-.2,.2)})}
+ for(let i=0;i<(o.tall??6);i++){const u=rnd(-1,1);it.push({n:pick(['tall_a','tall_b','tall_c']),x:u*w*.3,s:rnd(1.5,2.1)*(o.s||1),yaw:rnd(0,6.28),roll:-u*rnd(.1,.5),pitch:rnd(-.2,.2)})}return it};
+const J={}; // name → {jobs, tile, cols}
+J.grass={cols:4,W:512,H:512,jobs:[[7,.5,{tall:8}],[9,.55,{tall:3}],[6,.5,{tall:11,s:1.05}],[12,.6,{tall:5,s:.95}]].map(([n,w,o])=>({src:'grass_medium_01',tex:'dry_diff.jpg',alpha:'Alpha.png',items:grass(n,w,o),w:.8,h:.72,occ:'mix(.5,1.,smoothstep(0.,.25,y))'}))};
+const one=(src,n,w,h,az=0,extra={})=>({src,alpha:'Alpha.png',items:[{n,...(extra.it||{})}],w,h,az,occ:'mix(.62,1.05,smoothstep(0.,H*.8,y))',...extra});
+J.bush={cols:4,W:512,H:512,jobs:[one('searsia_lucida','_a_',2.5,2.42),one('searsia_lucida','_a_',2.5,2.42,1.5),one('searsia_lucida','_c_',1.85,1.75),one('searsia_lucida','_c_',1.85,1.75,1.5),one('othonna_cerarioides','rioides_a',1.5,2.0),one('othonna_cerarioides','rioides_a',1.5,2.0,1.5),one('wild_rooibos_bush','_a',.9,.6),one('wild_rooibos_bush','_a',.9,.6,1.5)]};
+const sprig=(src,ks,n,w,o={})=>{const it=[];for(let i=0;i<n;i++){const a=i/n*6.283+rnd(-.3,.3);it.push({n:pick(ks),x:0,y:0,z:rnd(-.2,.2),s:rnd(.75,1.15)*(o.s||1),yaw:rnd(0,6.28),roll:a})}return {src,alpha:'Alpha.png',items:it,w,h:w,y0:-w/2,occ:o.occ||'1.0'}};
+// airy spray: small twigs scattered over a ragged disc, hung on a few long ones, with sky between the clumps
+const spray=(src,small,long,n,w,o={})=>{const it=[],c=[];for(let i=0;i<6;i++){const a=i/6*6.283+rnd(-.4,.4);c.push([Math.cos(a)*w*.2,Math.sin(a)*w*.2])}
+ for(let i=0;i<4;i++){const a=i/4*6.283+rnd(-.5,.5);it.push({n:pick(long),x:0,y:0,z:-.4,s:(o.ls||.6)*rnd(.8,1.1),yaw:rnd(0,6.28),roll:a})}
+ for(let i=0;i<n;i++){const q=c[i%6],a=rnd(0,6.283),r=w*.17*Math.sqrt(rnd());const x=q[0]+Math.cos(a)*r,y=q[1]+Math.sin(a)*r;it.push({n:pick(small),x,y,z:rnd(-.3,.3),s:(o.s||.6)*rnd(.7,1.2),yaw:rnd(0,6.28),roll:Math.atan2(-x,y)+rnd(-.7,.7)})}
+ return {src,alpha:'Alpha.png',items:it,w,h:w,y0:-w/2,occ:'1.0'}};
+J.sprig={cols:2,W:512,H:512,jobs:[spray('searsia_lucida',['_e_','_f_','_g_'],['_c_','_d_'],22,3.0,{s:.5,ls:.62}),sprig('othonna_cerarioides',['rioides_c','rioides_d','rioides_b'],7,3.1),spray('searsia_lucida',['_e_','_f_','_g_'],['_c_','_d_'],32,3.0,{s:.48,ls:.5}),spray('othonna_cerarioides',['rioides_e','rioides_f','rioides_g'],['rioides_c','rioides_d'],20,2.6,{s:.6,ls:.6})]};
+J.flower={cols:4,W:256,H:256,jobs:[one('flower_gazania','_h_',.3,.26),one('flower_gazania','_f_',.3,.26,.8),one('flower_empodium','_a_',.32,.3),one('flower_empodium','_c_',.28,.26,1)]};
+(async()=>{const only=process.argv[2]?.split(',');const b=await chromium.launch({executablePath:'/opt/pw-browsers/chromium',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});const p=await b.newPage();p.on('pageerror',e=>console.log('ERR',e.message));p.on('console',m=>/rror/.test(m.text())&&console.log(m.text().slice(0,300)));await p.goto('http://localhost:8098/bake.html');await p.waitForFunction('window.ok');fs.mkdirSync('cards',{recursive:true});
+for(const [n,A] of Object.entries(J)){if(only&&!only.includes(n))continue;const rows=Math.ceil(A.jobs.length/A.cols),W=A.W*A.cols,H=A.H*rows,O=Buffer.alloc(W*H*4);
+ for(let k=0;k<A.jobs.length;k++){const j={...A.jobs[k],W:A.W,H:A.H};const px=Buffer.from(await p.evaluate(j=>bake(j),j),'base64');let cov=0;
+  // dilate colour outward so mips never pick up black
+  let cur=px;for(let pass=0;pass<5;pass++){const st=1<<pass;const nx=Buffer.from(cur);for(let y=0;y<A.H;y++)for(let x=0;x<A.W;x++){const i=(y*A.W+x)*4;if(cur[i]|cur[i+1]|cur[i+2])continue;let r=0,g=0,bb=0,c=0;for(let dy=-st;dy<=st;dy+=st)for(let dx=-st;dx<=st;dx+=st){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=A.W||Y>=A.H)continue;const q=(Y*A.W+X)*4;if(cur[q]|cur[q+1]|cur[q+2]){r+=cur[q];g+=cur[q+1];bb+=cur[q+2];c++}}if(c){nx[i]=r/c;nx[i+1]=g/c;nx[i+2]=bb/c}}cur=nx}
+  let mr=0,mg=0,mb=0;for(let i=0;i<px.length;i+=4)if(px[i+3]>127){cov++;mr+=px[i];mg+=px[i+1];mb+=px[i+2]}const M=[mr/cov,mg/cov,mb/cov];for(let i=0;i<cur.length;i+=4)if(!(cur[i]|cur[i+1]|cur[i+2])){cur[i]=M[0];cur[i+1]=M[1];cur[i+2]=M[2]}
+  console.log(n,k,'coverage',(cov/(A.W*A.H)).toFixed(2),'mean',M.map(x=>x|0).join());
+  const ox=(k%A.cols)*A.W,oy=Math.floor(k/A.cols)*A.H;for(let y=0;y<A.H;y++)cur.copy(O,((oy+y)*W+ox)*4,y*A.W*4,(y+1)*A.W*4)}
+ const im=()=>sharp(O,{raw:{width:W,height:H,channels:4}});await im().png().toFile(`cards/${n}.png`);await im().flatten({background:'#b9c4cc'}).resize(Math.min(W,1400)).png().toFile(`cards/${n}-view.png`)}
+await b.close();srv.close()})();

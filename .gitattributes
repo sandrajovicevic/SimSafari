@@ -1,3 +1,7 @@
 public/assets/** filter=lfs diff=lfs merge=lfs -text
 # under 1.2 MB each: plain binaries, not LFS
 public/assets/models/vinish/** -filter -diff -merge -text
+public/assets/textures/polyhaven-cards/** -filter -diff -merge -text
+public/assets/models/polyhaven-rocks/** -filter -diff -merge -text
+public/assets/textures/polyhaven-surfaces/** -filter -diff -merge -text
+public/assets/models/vinish-vehicles/** -filter -diff -merge -text

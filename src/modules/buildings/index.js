@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { OCC } from '../../core/World.js';
 import { presets, stage } from './showcase.js';
 import { TYPES, TYPE_KEYS, catalogueRows, getType } from './catalogue.js';
-import { buildSurfaceArrays, signTexture, isSoftwareGL, bucketOf } from './textures.js';
+import { buildSurfaceArrays, applyPhotoLayers, signTexture, isSoftwareGL, bucketOf } from './textures.js';
 import { createSurfaceMaterial, createGlowMaterial, createShinyMaterial, createSignMaterial, nightFactor } from './material.js';
 import { BuildCtx } from './common.js';
 import { BUILDERS } from './builders.js';
@@ -530,6 +530,7 @@ export default {
       const size = (soft || ctx.quality === 'low') ? 384 : 512;
       const t0 = performance.now();
       S.arrays = buildSurfaceArrays(ctx, { size, anisotropy: soft ? 1 : 8 });
+      try { await applyPhotoLayers(ctx, S.arrays); } catch (err) { ctx.log.warn('[buildings] photo surfaces unavailable; procedural ones kept', err); }
       S.mats = {
         opaque: createSurfaceMaterial(ctx, S.arrays),
         glow: createGlowMaterial(ctx),

@@ -76,7 +76,7 @@ export function buildTermiteMound(rng, { rings = 12, sides = 16 } = {}) {
   const phase = rng.range(0, Math.PI * 2);
   const lean = rng.range(0, 0.10), leanA = rng.range(0, Math.PI * 2);
   const pos = [], nrm = [], uv = [], idx = [];
-  const prof = (t) => Math.pow(1 - t, 1.55) * (1 + 0.20 * Math.sin(t * 3.4));
+  const prof = (t) => Math.pow(1 - t, 0.85) * (0.86 + 0.24 * Math.cos(t * 2.6));   // broad shoulders, blunt tip
   for (let j = 0; j <= rings; j++) {
     const t = j / rings;
     const y = H * t;
@@ -127,7 +127,7 @@ export function buildLog(rng) {
       const ca = Math.cos(a), sa = Math.sin(a);
       pos.push(x, cy + sa * rr, cz + ca * rr);
       nrm.push(0, sa, ca);
-      uv.push(t * L / 1.2, (i / sides) * 2.0);
+      uv.push(i / sides, t * L / (Math.PI * 2 * R * 2.2));   // grain runs along the trunk
     }
   }
   const stride = sides + 1;

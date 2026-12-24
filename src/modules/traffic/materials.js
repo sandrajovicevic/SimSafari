@@ -87,8 +87,25 @@ export function buildMaterialLibrary(ctx) {
   const clothingMat = M.standard({ color: 0xffffff, roughness: 0.75, metalness: 0 });
   clothingMat.name = 'traffic-clothing';
 
-  for (const m of [chrome, tyreMat, rimMat, headlightMat, taillightMat, skinMat, clothingMat]) M.markMoving(m);
-  return { paintMaterial, paintCache, chrome, glass, tyreMat, rimMat, headlightMat, taillightMat, skinMat, clothingMat };
+  // authored bodies (models.js): colours are baked per vertex, no UVs, so no texture maps
+  function modelPaint(hex) {
+    const key = 'm' + hex;
+    if (paintCache.has(key)) return paintCache.get(key);
+    const m = M.physical({ color: hex, roughness: 0.48, metalness: 0.05, clearcoat: 0.45, clearcoatRoughness: 0.2, vertexColors: true });
+    m.name = `traffic-model-paint-${hex.toString(16)}`;
+    M.markMoving(m);
+    paintCache.set(key, m);
+    return m;
+  }
+  const trim = M.standard({ color: 0xffffff, roughness: 0.78, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
+  trim.name = 'traffic-trim';
+  const alloy = M.standard({ color: 0xffffff, roughness: 0.42, metalness: 0.55, vertexColors: true, side: THREE.DoubleSide });
+  alloy.name = 'traffic-alloy';
+  const modelGlass = M.physical({ color: 0x0d1318, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false });
+  modelGlass.name = 'traffic-model-glass';
+
+  for (const m of [trim, alloy, chrome, tyreMat, rimMat, headlightMat, taillightMat, skinMat, clothingMat]) M.markMoving(m);
+  return { paintMaterial, modelPaint, trim, alloy, modelGlass, paintCache, chrome, glass, tyreMat, rimMat, headlightMat, taillightMat, skinMat, clothingMat };
 }
 
 export function disposeMaterialLibrary(ctx, lib) {
@@ -98,7 +115,7 @@ export function disposeMaterialLibrary(ctx, lib) {
   ctx.textures.dispose('traffic:paint:orm'); ctx.textures.dispose('traffic:paint:normal');
   ctx.textures.dispose('traffic:tyre:height'); ctx.textures.dispose('traffic:tyre:albedo');
   ctx.textures.dispose('traffic:tyre:orm'); ctx.textures.dispose('traffic:tyre:normal');
-  for (const name of ['chrome', 'glass', 'tyreMat', 'rimMat', 'headlightMat', 'taillightMat', 'skinMat', 'clothingMat']) {
+  for (const name of ['trim', 'alloy', 'modelGlass', 'chrome', 'glass', 'tyreMat', 'rimMat', 'headlightMat', 'taillightMat', 'skinMat', 'clothingMat']) {
     M.untrack?.(lib[name]); lib[name]?.dispose?.();
   }
 }

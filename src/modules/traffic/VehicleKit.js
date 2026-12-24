@@ -9,6 +9,7 @@ import { KINDS, KIND_IDS } from './kinds.js';
 import { buildKindModel, buildWheelGeometry, buildLampGeometry, buildPassengerGeometry } from './build.js';
 import { buildMaterialLibrary, disposeMaterialLibrary } from './materials.js';
 import { InstancedPool } from './pool.js';
+import { modelLampGeometry } from './models.js';
 
 const CAP_BODY_PER_COLOUR = 16;
 const CAP_WHEELS = 260;
@@ -16,21 +17,23 @@ const CAP_LIGHTS = 90;
 const CAP_SEATS = 380;
 
 export class VehicleKit {
-  constructor(ctx, group) {
+  /** @param models loadVehicleModels() result, or null for the procedural bodies */
+  constructor(ctx, group, models = null) {
     this.ctx = ctx;
     this.group = group;
     this.lib = buildMaterialLibrary(ctx);
     this.kindModels = {};
-    for (const id of KIND_IDS) this.kindModels[id] = buildKindModel(KINDS[id]);
+    for (const id of KIND_IDS) this.kindModels[id] = models?.kinds[id] || buildKindModel(KINDS[id]);
 
     this.bodyPools = new Map();
 
-    const wheelGeo = buildWheelGeometry();
-    this.wheelPool = new InstancedPool(wheelGeo, [this.lib.tyreMat, this.lib.rimMat], CAP_WHEELS, { name: 'traffic-wheels' });
+    const wheelGeo = models?.wheel || buildWheelGeometry();
+    this.wheelPool = new InstancedPool(wheelGeo, models ? [this.lib.trim, this.lib.alloy] : [this.lib.tyreMat, this.lib.rimMat], CAP_WHEELS, { name: 'traffic-wheels' });
 
-    const lampGeo = buildLampGeometry();
-    this.headPool = new InstancedPool(lampGeo, this.lib.headlightMat, CAP_LIGHTS, { castShadow: false, receiveShadow: false, name: 'traffic-headlights' });
-    this.tailPool = new InstancedPool(lampGeo.clone(), this.lib.taillightMat, CAP_LIGHTS, { castShadow: false, receiveShadow: false, name: 'traffic-taillights' });
+    const box = models ? null : buildLampGeometry();
+    const lamps = models ? modelLampGeometry() : { head: box, tail: box.clone() };
+    this.headPool = new InstancedPool(lamps.head, this.lib.headlightMat, CAP_LIGHTS, { castShadow: false, receiveShadow: false, name: 'traffic-headlights' });
+    this.tailPool = new InstancedPool(lamps.tail, this.lib.taillightMat, CAP_LIGHTS, { castShadow: false, receiveShadow: false, name: 'traffic-taillights' });
 
     const parts = buildPassengerGeometry();
     this.skinPool = new InstancedPool(parts.skin, this.lib.skinMat, CAP_SEATS, { name: 'traffic-passenger-skin' });
@@ -45,7 +48,9 @@ export class VehicleKit {
     if (!pool) {
       const model = this.kindModels[kind];
       const hex = KINDS[kind].paints[colorIdx % KINDS[kind].paints.length];
-      const mats = [this.lib.paintMaterial(hex), this.lib.chrome, this.lib.glass];
+      const mats = model.authored
+        ? [this.lib.modelPaint(hex), this.lib.trim, this.lib.chrome, this.lib.modelGlass]
+        : [this.lib.paintMaterial(hex), this.lib.chrome, this.lib.glass];
       pool = new InstancedPool(model.geometry, mats, CAP_BODY_PER_COLOUR, { name: `traffic-body-${key}` });
       this.bodyPools.set(key, pool);
       this.group.add(pool.mesh);
