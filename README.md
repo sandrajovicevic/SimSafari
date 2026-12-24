@@ -1,0 +1,476 @@
+<div align="center">
+
+# SimSafari
+
+**Build and run an African safari park in your browser.**
+Shape the land, plant the food, release the herds, bring in the visitors, and keep it all alive and solvent.
+
+[![CI](https://github.com/sandrajovicevic/SimSafari/actions/workflows/ci.yml/badge.svg)](https://github.com/sandrajovicevic/SimSafari/actions/workflows/ci.yml)
+![Three.js r185](https://img.shields.io/badge/Three.js-r185-black?logo=threedotjs)
+![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-ES%20modules-F7DF1E?logo=javascript&logoColor=black)
+![Platform](https://img.shields.io/badge/platform-desktop%20browser-3c7a5a)
+
+[Quick start](#quick-start) · [How to play](#how-to-play) · [Controls](#controls) · [How it was built](#how-it-was-built) · [Known limitations](#known-limitations)
+
+![SimSafari gameplay](docs/images/hero.jpg)
+
+</div>
+
+SimSafari is a modern 3D park-management game inspired by the 1998 classic of the same name. You start with a small
+working park and decide what it becomes. Underneath the scenery is a real food web: plants feed grazers, grazers feed
+lions, and every herd is limited by the land you give it.
+
+> [!NOTE]
+> This is an unofficial fan project. It is not affiliated with or endorsed by Electronic Arts or Maxis, and it
+> contains no code, art, sound or text from the original game.
+
+> [!IMPORTANT]
+> **There is no save feature yet.** Closing or reloading the tab starts a new park.
+
+## Contents
+
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Quick start](#quick-start)
+- [How to play](#how-to-play)
+- [Controls](#controls)
+- [Game options](#game-options)
+- [Troubleshooting](#troubleshooting)
+- [How it was built](#how-it-was-built)
+- [Project structure](#project-structure)
+- [Development](#development)
+- [Known limitations](#known-limitations)
+- [Contributing](#contributing)
+- [Credits](#credits)
+- [Licence](#licence)
+
+## Features
+
+- **A living food web.** 12 animal species and 10 plants. Overgraze a habitat and its food runs out; remove the prey
+  and the lions starve a few weeks later.
+- **Hands-on park building.** Sculpt terrain, lay dirt, gravel and paved roads, paint fenced habitats, and place 17
+  kinds of buildings, with 64 steps of undo.
+- **Safari tours.** Open trucks carry guests around the park and stop when they spot animals. Good sightings raise
+  satisfaction, which builds your reputation, which brings more visitors.
+- **Things go wrong.** Droughts, wildfires, disease, locusts, poachers and bad press, with tools to fight back.
+- **Four missions** with one to three stars, or open-ended free play.
+- **Three advisors.** An ecologist, a treasurer and a village liaison tell you what they see in your park.
+- **Field guide and quiz** covering every animal and plant in the game.
+- **Day and night**, weather, wet and dry seasons, and sound generated entirely in code.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Safari truck with guests](docs/images/truck.jpg)<br>*Guests on tour in an open safari truck* | ![Lodge](docs/images/lodge.jpg)<br>*The lodge area at dusk* |
+| ![Woodland](docs/images/woodland.jpg)<br>*Giraffes and elephants in the acacia woodland* | ![River](docs/images/river.jpg)<br>*The river wetland* |
+| ![Daily report](docs/images/ui-report.jpg)<br>*The daily report: money, visitors, animals* | ![Objectives](docs/images/ui-objectives.jpg)<br>*Tracking a mission* |
+
+## Quick start
+
+There is no hosted version yet, so you run the game on your own computer. It takes a few minutes.
+
+**You need**
+
+- [Node.js](https://nodejs.org/) 20.19 or later in the 20.x line, or 22.12 or later
+- [Git](https://git-scm.com/) with [Git LFS](https://git-lfs.com/) (used for some ground textures)
+- A current desktop browser with WebGL 2 (Chrome, Edge, Firefox or Safari) and a graphics card. A screen at least
+  1280 pixels wide.
+
+**Install and run**
+
+```bash
+git lfs install
+git clone https://github.com/sandrajovicevic/SimSafari.git
+cd SimSafari
+npm install
+npm run dev
+```
+
+Then open **<http://127.0.0.1:5173>**. The first load builds the whole world, so give it a moment.
+
+<details>
+<summary><b>Run an optimised build instead</b></summary>
+
+```bash
+npm run build
+npm run preview
+```
+
+This serves the finished build on the same address. Stop `npm run dev` first, because both use port 5173.
+
+</details>
+
+## How to play
+
+### The goal
+
+Keep animals healthy and visitors happy while staying in the black. Play freely for as long as you like, or press
+<kbd>G</kbd> and take on a mission.
+
+### What you start with
+
+The game opens at noon on day 1 with a running park: an entrance gate, a lodge area, a road loop, four fenced habitats
+with 80 animals, staff, tour trucks and about $245,000.
+
+| Habitat | Who lives there |
+|---|---|
+| Plains | Zebra, wildebeest, impala, ostrich, rhino |
+| Acacia Woodland | Giraffe, elephant, warthog |
+| Pride Kopje | Lions, with impala as prey |
+| River Wetland | Hippo, buffalo |
+
+![The main screen](docs/images/ui-hud.jpg)
+
+The **top bar** shows money, visitors, date and weather, and holds the speed controls. The **toolbar** along the bottom
+holds everything you can build. The **minimap** sits in the corner. Click any animal, building, road or habitat to
+inspect it.
+
+### Your first ten minutes
+
+1. **Look around.** Pan with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, turn with the right mouse button, zoom
+   with the wheel. Watch a truck set off from the gate.
+2. **Check your animals.** Click one to see how happy it is and what it needs, then click the ground inside a habitat to
+   see that habitat's quality. The lowest score is where to start.
+3. **Feed them.** Press <kbd>6</kbd> and plant something the residents eat. Each plant card lists who it feeds, and a
+   habitat's *Food* section shows who is short.
+4. **Add water.** Press <kbd>4</kbd> and place a *Water Pump & Trough* in any dry habitat. Lack of water is the usual
+   reason a habitat scores badly.
+5. **Grow the park.** Press <kbd>3</kbd> and paint a new habitat, which fences itself. Connect it with a road
+   (<kbd>2</kbd>), then release animals inside it (<kbd>5</kbd>, one per click).
+6. **Let a day pass.** Press <kbd>.</kbd> to speed up. The daily report opens at the start of each day and shows where
+   the money went.
+
+A game day lasts 8 minutes at normal speed, about 2 min 40 s at 3× and 48 seconds at 10×.
+
+### How the park works
+
+```mermaid
+flowchart LR
+  Rain --> Plants
+  Plants -->|food| Herbivores
+  Herbivores -->|prey| Predators
+  Water --> Quality[Habitat quality]
+  Plants --> Quality
+  Quality --> Happy[Animal happiness]
+  Happy --> Births
+  Herbivores --> Sightings
+  Predators --> Sightings
+  Sightings --> Satisfaction --> Reputation --> Visitors --> Money
+  Money --> You((You)) --> Plants
+  You --> Water
+```
+
+- **Habitat quality** depends on grass, trees, water, space, cover and how close the predators are. Each species wants a
+  different mix.
+- **Happy animals breed.** Unhappy ones stop breeding, and after three bad days in a row they start to leave.
+- **Space and food set the limit.** A habitat supports only as many animals as its land and plants can feed.
+- **Predators need prey in the same habitat.** Lions eat zebra, wildebeest, buffalo, impala and warthog. Cheetahs eat
+  impala, warthog and ostrich.
+- **Visitors pay** for tickets, rooms and shops. Variety and close sightings keep them satisfied.
+- **Bankruptcy** follows if your balance stays below −$50,000 for five days in a row.
+
+### Missions
+
+Press <kbd>G</kbd> to pick one. Each has a deadline and awards up to three stars.
+
+| Mission | Win by | Deadline | Hint |
+|---|---|---|---|
+| **The Pride Grows** | Keeping 6 or more lions for 60 days running | 180 days | Buying lions isn't enough. Add zebra and impala so the pride can eat. |
+| **A Balanced Range** | Holding the biodiversity index at 92 or higher for 60 days | 240 days | Keep many species in even numbers rather than one huge herd. |
+| **In the Black** | Reaching $1.3 million, net of loans | 365 days | Raise room rates in the camp panel until rooms stop filling. |
+| **Fire Season** | Surviving three wildfires, losing at most 1 building and 20 hectares | 90 days | Drop water around a fire early, before it reaches the lodge. |
+
+### When things go wrong
+
+| Event | What happens | What you can do |
+|---|---|---|
+| Drought | Water shrinks and thirsty species suffer first | Add water pumps; plant drought-hardy species |
+| Wildfire | Burns plants and buildings in the dry season | <kbd>8</kbd>: cut a firebreak or drop water |
+| Locusts | Eat grass and shrubs after a drought breaks | <kbd>9</kbd>: spray the swarm |
+| Disease | One species falls ill and vet costs rise | Build a veterinary clinic and avoid overcrowding |
+| Poachers | Kill valuable animals | Build a ranger station. The liaison warns you when the risk rises |
+
+<details>
+<summary><b>Animals: what they need</b></summary>
+
+| Animal | Diet | Prefers | Space each |
+|---|---|---|---|
+| Elephant | Mixed | Trees and water | 5,000 m² |
+| Giraffe | Browser | Plenty of trees | 3,500 m² |
+| Zebra | Grazer | Open grass, some water | 1,200 m² |
+| Wildebeest | Grazer | Open grass, some water | 900 m² |
+| Buffalo | Grazer | Grass close to water | 1,500 m² |
+| Rhino | Grazer | Grass, some water and cover | 5,000 m² |
+| Hippo | Grazer | Water above all | 1,000 m² |
+| Impala | Browser | Grass and trees mixed | 500 m² |
+| Warthog | Mixed | Grass with some cover | 600 m² |
+| Ostrich | Mixed | Open, dry grassland | 1,200 m² |
+| Lion | Predator | Prey, space and cover | 9,000 m² |
+| Cheetah | Predator | Prey and wide open grass | 12,000 m² |
+
+</details>
+
+<details>
+<summary><b>Plants: who they feed</b></summary>
+
+| Plant | Type | Likes | Feeds |
+|---|---|---|---|
+| Red-oat grass | Grass | Moderate rain | Zebra, wildebeest, buffalo, hippo |
+| Couch grass | Grass | Dry ground | Impala, warthog, zebra, rhino |
+| Weeping lovegrass | Grass | Drought | Wildebeest, rhino, ostrich |
+| River sedge | Grass | Wet ground | Hippo, buffalo |
+| Aloe | Shrub | Drought | Elephant, warthog, ostrich |
+| Sour plum | Shrub | Moderate rain | Impala, elephant, giraffe |
+| Umbrella thorn | Tree | Dry ground | Giraffe, elephant, impala |
+| Knobthorn | Tree | Moderate rain | Giraffe, elephant |
+| Marula | Tree | Moderate rain | Elephant, warthog, impala, giraffe |
+| Baobab | Tree | Drought | Elephant |
+
+Grass spreads quickly, shrubs slowly and trees very slowly.
+
+</details>
+
+<details>
+<summary><b>Buildings: cost and running cost</b></summary>
+
+| Building | Cost | Upkeep per day | Purpose |
+|---|---:|---:|---|
+| Entrance Gate & Ticket Office | $48,000 | $240 | Where visitors arrive |
+| Safari Lodge | $320,000 | $1,850 | 24 beds, top-rate rooms |
+| Guest Cottage | $88,000 | $520 | 6 beds, mid-rate |
+| Tented Camp Unit | $13,000 | $95 | 2 beds, budget |
+| Restaurant & Bar | $125,000 | $720 | Better stays, extra income |
+| Gift Shop | $56,000 | $270 | Extra income per visitor |
+| Ranger Station | $72,000 | $430 | Lowers the poaching risk |
+| Veterinary Clinic | $98,000 | $580 | Fewer outbreaks, fewer deaths |
+| Workshop & Garage | $66,000 | $310 | Currently earns like a gift shop ([why](#known-limitations)) |
+| Hide | $27,000 | $150 | Closer sightings, happier visitors |
+| Viewing Tower | $44,000 | $210 | Closer sightings, happier visitors |
+| Water Pump & Trough | $19,000 | $130 | Waters the whole habitat it stands in |
+| Feeding Station | $9,500 | $85 | Decoration only for now |
+| Staff House | $23,000 | $115 | Decoration only for now |
+| Toilets | $21,000 | $140 | Decoration only for now |
+| Car Park | $42,000 | $160 | Decoration only for now |
+| Fence Gate | $6,500 | $45 | Decoration only for now |
+
+Select a building and press *Demolish* to get half its price back.
+
+</details>
+
+![Camp and advisors](docs/images/ui-camp.jpg)
+*Press <kbd>C</kbd> to set room rates and hear from your advisors.*
+
+## Controls
+
+### Camera
+
+| Action | Input |
+|---|---|
+| Move | <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>, arrow keys, or drag with the middle mouse button |
+| Rotate and tilt | Drag with the right mouse button |
+| Rotate | <kbd>Q</kbd> / <kbd>E</kbd> |
+| Tilt | <kbd>R</kbd> / <kbd>F</kbd> |
+| Zoom | Mouse wheel, or <kbd>+</kbd> / <kbd>−</kbd> |
+
+### Game
+
+| Action | Key | Action | Key |
+|---|---|---|---|
+| Pause or resume | <kbd>Space</kbd> | Settings | <kbd>O</kbd> |
+| Slower / faster | <kbd>,</kbd> / <kbd>.</kbd> | Objectives | <kbd>G</kbd> |
+| Daily report | <kbd>J</kbd> | Camp and advisors | <kbd>C</kbd> |
+| Field guide | <kbd>B</kbd> | Show or hide minimap | <kbd>M</kbd> |
+| Close or cancel | <kbd>Esc</kbd> | Hide the interface | <kbd>H</kbd> |
+
+### Building
+
+| Key | Toolbar | How to use it |
+|---|---|---|
+| <kbd>1</kbd> | Terrain | Hold and drag to raise, lower, flatten, smooth or paint |
+| <kbd>2</kbd> | Roads | Click to add points. **Double-click or press <kbd>Enter</kbd> to finish.** <kbd>Backspace</kbd> removes the last point |
+| <kbd>3</kbd> | Zones | Hold and drag to paint. Habitats fence themselves |
+| <kbd>4</kbd> | Buildings | Click to place, <kbd>R</kbd> to rotate |
+| <kbd>5</kbd> | Animals | Click inside a habitat to release one animal |
+| <kbd>6</kbd> | Plants | Click to plant a patch |
+| <kbd>7</kbd> | View | *Vegetation* shows how much food is on the ground |
+| <kbd>8</kbd> | Fire | Drag a firebreak, or click to drop water |
+| <kbd>9</kbd> | Wildlife | Place a salt lick, or spray locusts |
+
+<kbd>[</kbd> and <kbd>]</kbd> change the brush size. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, and
+<kbd>Ctrl</kbd>+<kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes. With something selected, press
+<kbd>Delete</kbd> twice within three seconds to remove it.
+
+## Game options
+
+Add these to the address, for example `http://127.0.0.1:5173/?seed=7&quality=medium`.
+
+| Option | Values | What it does |
+|---|---|---|
+| `quality` | `low`, `medium`, `high` (default) | Graphics quality. Also in Settings (<kbd>O</kbd>) |
+| `seed` | Any number (default `1`) | A different landscape. The same seed always gives the same park |
+| `mission` | `pride`, `balanced-range`, `in-the-black`, `fire-season` | Starts straight into a mission |
+| `tod` | `0` to `24` | Starting hour of the day |
+
+The game is balanced and tested on seed 1. Other seeds work but may be harder or easier.
+
+## Troubleshooting
+
+| Problem | Try this |
+|---|---|
+| It stutters | Set quality to *Medium* or *Low*. In Settings, turn on *Show frame rate* to see the effect |
+| Still slow | Check that your browser uses your graphics card: turn on hardware acceleration and update the driver |
+| `Port 5173 is already in use` | Another copy is running. Close it first; the port is fixed |
+| The ground looks blurry or plain | The Git LFS files are missing. Run `git lfs install`, then `git lfs pull` |
+| No sound | Click once in the game. Browsers block sound until you do |
+
+## How it was built
+
+### Technology
+
+| Part | Choice |
+|---|---|
+| Rendering | [Three.js](https://threejs.org/) r185 on WebGL 2, with custom GLSL shaders |
+| Language | Plain JavaScript modules, about 38,000 lines. No framework and no TypeScript |
+| Build tool | [Vite](https://vite.dev/) 8 |
+| Interface | HTML and CSS drawn over the 3D view |
+| Sound | Synthesised live with the Web Audio API. There are no audio files |
+| Testing | Node test scripts, plus [Playwright](https://playwright.dev/) driving the real game |
+
+Three.js is the only thing the game itself depends on, and it makes no outside network requests while running.
+
+### Architecture
+
+The game is a small core and 15 independent modules. A module never imports another. They talk through published
+functions and an event bus, so one can fail or be replaced without taking down the rest.
+
+```mermaid
+flowchart TB
+  subgraph Core
+    direction LR
+    App --- World[Shared world data] --- Bus[Event bus] --- Rng[Seeded random numbers]
+  end
+  Core --> Nature[terrain · environment · props · animals]
+  Core --> Built[roads · zoning · buildings · traffic]
+  Core --> Play[simulation · tools · ui · audio]
+  Core --> Look[effects]
+  Core --> Scenes[park · savannah]
+```
+
+[ARCHITECTURE.md](ARCHITECTURE.md) is the full contract, and every module folder has its own README, including an
+honest list of known gaps.
+
+### The simulation
+
+It runs separately from the graphics and can play a whole park with no screen, which is how it is tested. All chance
+comes from one seed, so the same seed and the same choices always give the same result. The balance was tuned by running
+the park for weeks or months of game time and measuring what happened.
+
+### The graphics
+
+- **Terrain:** a generated landscape blended from photographed ground textures. Cliffs mix shifted copies of the rock
+  photo so no pattern repeats.
+- **Plants:** grass, leaves and shrubs are cards baked from scanned plants. Distant trees become flat images lit to
+  match the sun.
+- **Light:** a calculated sky, sun, moon and stars, soft shadows in three distance bands, and film-style colour.
+- **Speed:** everything repeated is drawn in batches. The full daytime view takes about 356 draw calls and 3.6 million
+  triangles.
+
+If a model or texture is missing, the game falls back to a version generated in code.
+
+### The process
+
+SimSafari was built by directing AI coding agents ([Claude Code](https://claude.com/claude-code)), with a person
+setting the goals and making the decisions. The work ran in rounds:
+
+1. A written spec for each part, in [`docs/specs`](docs/specs).
+2. A *builder* agent that could change only its own module.
+3. A separate *critic* agent that took its own screenshots and scored the result against real photographs and
+   commercial games. Its reports, including the failures, are in [`docs/critic`](docs/critic).
+4. Automated scenarios that play the real game and check that the rules still hold.
+
+## Project structure
+
+```text
+SimSafari/
+├── index.html            Page the game runs in
+├── src/
+│   ├── core/             Renderer, world data, camera, events, random numbers
+│   └── modules/          One folder per module, each with its own README
+├── public/assets/        Models and textures
+├── docs/
+│   ├── ASSETS.md         Source, author and licence of every asset
+│   ├── specs/            Design specs
+│   └── critic/           Review reports
+├── tools/                Tests, screenshots and asset conversion
+├── ARCHITECTURE.md       Technical contract between modules
+└── CLAUDE.md             Working rules for AI agents
+```
+
+## Development
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server with live reload |
+| `npm run build` | Production build in `dist/` |
+| `npm run lint` | Project rules, such as no unseeded randomness and no cross-module imports |
+| `node src/modules/simulation/test.mjs` | Simulation tests (254) |
+| `node tools/guide-animals.test.mjs` | Field guide animal tests (124) |
+| `node tools/guide-ui.test.mjs` | Field guide and quiz tests (61) |
+| `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available |
+| `npm run shot -- --module terrain --preset overview` | Screenshot of one module. Needs the dev server running |
+
+The last two need a browser: run `npx playwright install chromium` once.
+
+Every module also has a showcase you can open on its own, for example
+`http://127.0.0.1:5173/?module=animals&preset=overview`.
+
+Lint, build and the simulation tests run on every pull request.
+
+## Known limitations
+
+- **No saving.** Every reload starts over.
+- **Ticket prices, staff, wages and loans can't be changed in the game yet.** The simulation supports them, but there
+  are no controls. Room rates can be changed.
+- **Some prices shown on toolbar cards are wrong.** Every animal costs a flat $750 to release, whatever its card says,
+  and selling one pays nothing. Terrain and road charges also differ from their cards.
+- **Some buildings don't do their job yet.** The feeding station, staff house, toilets, car park and fence gate cost
+  money but change nothing. The workshop is mistaken for a gift shop, so it adds shop income instead of efficiency.
+- **Some buttons do nothing yet.** Of the map overlays only *Vegetation* works, and *Relocate* on the animal panel has
+  no effect.
+- **Desktop only.** There is no touch or small-screen layout.
+- **Frame rate hasn't been measured across graphics cards.** Reports are very welcome.
+- **Visual rough edges.** Cliff tops are jagged, and all truck guests share one body model.
+
+## Contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/sandrajovicevic/SimSafari/issues). For a bug, please
+include your browser, graphics card, quality setting, seed and the steps to reproduce it.
+
+For code changes:
+
+1. Read [ARCHITECTURE.md](ARCHITECTURE.md) and the README of the module you want to change.
+2. Create a branch and keep the change to one module where you can.
+3. Run the lint and the tests above, and look at the result in the game.
+4. Open a pull request that says what changed, with a screenshot for anything visual.
+
+New assets must be CC0 or CC BY and listed in [docs/ASSETS.md](docs/ASSETS.md).
+
+## Credits
+
+- **Animal, vehicle and people models:** [vinish.dev](https://vinish.dev/free-3d-models),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), modified for this game.
+- **Textures, plant scans and boulders:** [Poly Haven](https://polyhaven.com/), CC0.
+- **Engine:** [Three.js](https://threejs.org/), MIT.
+- **Inspiration:** *SimSafari* (Maxis, 1998).
+
+Every file's author, source and changes are listed in [docs/ASSETS.md](docs/ASSETS.md).
+
+## Licence
+
+`package.json` declares the code as MIT, but the repository does not include a licence file yet. Third-party assets keep
+their own licences, listed in [docs/ASSETS.md](docs/ASSETS.md).
+
+*SimSafari* and *Maxis* are trademarks of their respective owners and are used here only to describe the inspiration for
+this project.
