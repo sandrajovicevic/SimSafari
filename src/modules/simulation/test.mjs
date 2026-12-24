@@ -2,6 +2,7 @@
 // Headless test of the SimSafari simulation: runs 90 game days on synthetic parks and asserts the spec behaviours.
 //   node src/modules/simulation/test.mjs
 // Plain node, no dependencies beyond src/core/Rng.js (pure JS). Exit code 1 on any failed assertion.
+import { isDeepStrictEqual } from 'node:util';
 import { Rng } from '../../core/Rng.js';
 import { Simulation } from './sim.js';
 import { createPlainWorld, buildPark, applyPark } from './worldgen.js';
@@ -1235,6 +1236,27 @@ console.log('\nmanagement and buildings');
   const hid = [...g.sim.pop.keys()].find((k) => (g.sim.pop.get(k).get('zebra')?.n || 0) > 0), z0 = g.sim.count('zebra');
   g.sim.recordSale('zebra', hid);
   assert(g.sim.pop.get(hid).get('zebra').left === 0 && g.sim.count('zebra') === z0 - 1, 'recordSale: one fewer zebra, not reported as run away');
+}
+
+// ---------------------------------------------------------------- saved games
+{ // a park continued from a save must play out exactly like the same park never interrupted
+  const story = (s) => {
+    s.sim.runDays(12); s.sim.hire('keeper', 1); s.sim.takeLoan(50000); s.sim.setRoomRate('lodge', 230);
+    s.sim.startMission('fire-season'); s.sim.injectEvent('drought', { strength: 0.6, duration: 9 }); s.sim.injectEvent('disease', {});
+    s.sim.runDays(7, 10); for (let i = 0; i < 77; i++) s.sim.tick(0.1); // 7.7 hours into a day, guests in the park
+  };
+  const A = makeSim(11, { biome: true }); story(A);
+  const saved = structuredClone(A.sim.saveState());
+  assert(Object.keys(saved.fields).length > 40 && saved.mission.id === 'fire-season', 'saveState: plain data, with the running mission');
+  const B = makeSim(11, { biome: true }); B.sim.runDays(3);  // a different past, to be overwritten completely
+  B.sim.restoreState(structuredClone(saved));
+  assert(isDeepStrictEqual({ ...B.sim.saveState() }, saved), 'restoreState: the state right after loading is the saved one');
+  A.sim.runDays(120); B.sim.runDays(120);
+  const strip = (r) => JSON.stringify(r);
+  const same = A.sim.reports.length === B.sim.reports.length && A.sim.reports.every((r, i) => strip(r) === strip(B.sim.reports[i]));
+  assert(same, 'the 120 days after loading are identical to the uninterrupted game');
+  assert(JSON.stringify(A.sim.getMissionState()) === JSON.stringify(B.sim.getMissionState()) && A.sim.getMissionState().status !== 'active', `so is the mission, to its end (${A.sim.getMissionState().status})`);
+  assert(A.world.economy.cash === B.world.economy.cash && A.world.vegetation.cover.every((v, i) => v === B.world.vegetation.cover[i]), 'and so are the cash and every plant');
 }
 
 const R = base.sim.getReport();

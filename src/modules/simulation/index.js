@@ -196,6 +196,13 @@ export default {
     }
   },
 
+  save: () => ({ ...sim.saveState(), sightings, spawnRng: ctx.rng.getState() }),
+  restore(data) {
+    sim.restoreState(data);
+    sightings.clear(); for (const [k, n] of data.sightings) sightings.set(k, n);
+    ctx.rng.setState(data.spawnRng);
+  },
+
   update(dt, t) { updateStage(ctx, dt, t); },
 
   tick(simDt) {

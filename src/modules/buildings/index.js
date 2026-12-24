@@ -258,9 +258,9 @@ function place(type, x, z, rot = 0, opts = {}) {
     const r = Math.hypot(hx, hz) + 2.5;
     terrain.flatten(x, z, r, world.getHeight(x, z));
   }
-  const y = world.getHeight(x, z);
+  const y = opts.y ?? world.getHeight(x, z);
 
-  const id = `b_${S.nextId++}`;
+  const id = opts.id ?? `b_${S.nextId++}`;
   const rec = {
     id, type, x, z, y, rot,
     w: def.w, d: def.d,
@@ -552,6 +552,20 @@ export default {
     ctx.events.on('time:set', () => updateNight(true));
     updateNight(true);
     S.ready = true;
+  },
+
+  save: () => ({
+    nextId: S.nextId, parkName: S.parkName,
+    list: [...S.records.values()].map(({ id, type, x, z, y, rot, state, staff, visitors }) => ({ id, type, x, z, y, rot, state, staff, visitors })),
+  }),
+  restore(data) {
+    clearAll();
+    for (const b of data.list) {
+      if (!place(b.type, b.x, b.z, b.rot, { force: true, flatten: false, id: b.id, y: b.y })) { S.ctx.log.warn(`[buildings] restore: "${b.type}" no longer exists`); continue; }
+      api.setState(b.id, b);
+    }
+    S.nextId = data.nextId;
+    if (data.parkName !== S.parkName) api.setParkName(data.parkName);
   },
 
   update(dt) {

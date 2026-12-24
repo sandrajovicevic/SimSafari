@@ -629,6 +629,9 @@ export default {
     ctx.log.info(`environment ready: sun el ${(st.sunEl / DEG).toFixed(1)}°, exposure ${st.exposure.toFixed(2)}`);
   },
 
+  save: () => ({ weather: world.weather }),
+  restore(data) { applyWeatherTarget(data.weather, true); emitWeather(); },
+
   update(dt, t) {
     if (!R.csm) return;
     const W = st.weather, WT = st.weatherTarget;

@@ -133,6 +133,17 @@ export class MissionRunner {
     this.rng = null;            // the mission's forked stream (days + places)
   }
 
+  saveState() {
+    const { sim, mission, rng, ...rest } = this;
+    return { ...rest, id: mission?.id ?? null, rng: rng?.getState() ?? null };
+  }
+  restoreState({ id, rng, ...rest }) {
+    this.reset();
+    const m = id ? byId.get(id) : null;
+    if (!m) return;                                    // none was running, or it left the game since
+    Object.assign(this, rest, { mission: m, rng: rng ? new Rng(1).setState(rng) : null });
+  }
+
   list() { return MISSIONS; }
 
   /** Start a mission on `day`. `id` is a table id, or a mission row object (test path — synthetic

@@ -311,6 +311,20 @@ export default {
     try { generate(); } catch (err) { ctx.log.error('[terrain] generation failed', err); }
   },
 
+  save() { const T = S.ctx.world.terrain; return { heights: T.heights, biome: T.biome, painted: S.gen.painted, waterLevel: T.waterLevel }; },
+  /** Runs on the terrain init() generated from the same seed, so river, pans and kopjes are already in place. */
+  restore(data) {
+    const world = S.ctx.world, T = world.terrain;
+    if (data.heights.length !== T.heights.length) throw new Error('the saved ground has a different size');
+    if (data.waterLevel !== T.waterLevel) api.setWaterLevel(data.waterLevel);
+    T.heights.set(data.heights); T.biome.set(data.biome); S.gen.painted.set(data.painted);
+    world.updateHeightStats();
+    updateHeightTexture(world, S.heightTex); uploadControl();
+    for (const c of S.chunks) refreshChunk(world, c);
+    rebuildWater(); rebuildApron(); S.waterDirty = false;
+    S.ctx.events.emit('terrain:modified', { x0: -world.half, z0: -world.half, x1: world.half, z1: world.half });
+  },
+
   update(dt, t) {
     if (S.waterDirty && ++S.waterQuiet >= WATER_SETTLE_FRAMES) { S.waterDirty = false; rebuildWater(); }
     if (S.waterMat) updateWaterSky(S.waterMat, S.ctx.world, S.ctx.renderer);

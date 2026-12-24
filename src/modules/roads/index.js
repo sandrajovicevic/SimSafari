@@ -177,6 +177,17 @@ export default {
     ctx.world.roads.kinds = KINDS;
   },
 
+  beforeSave() { if (dirty) rebuild(); },   // a new road flattens the ground when its mesh is built
+  save: () => ({ nodes: [...graph.nodes.values()], edges: [...graph.edges.values()], version: graph.version() }),
+  restore(data) {
+    graph.nodes.clear(); graph.edges.clear(); conformed.clear();
+    for (const n of data.nodes) graph.nodes.set(n.id, n);
+    // the saved ground is already flattened under every road: conforming it again would move it
+    for (const e of data.edges) { graph.edges.set(e.id, e); conformed.add(e.id); }
+    ctx.world.roads.version = data.version;
+    rebuild();
+  },
+
   update(dt, t) {
     if (!ctx) return;
     const n = nightFactor(ctx.world.time.hour);

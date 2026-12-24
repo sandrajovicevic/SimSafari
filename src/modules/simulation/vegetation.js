@@ -17,6 +17,10 @@ function hash01(i, day, salt) {
   return h / 4294967296;
 }
 
+// saved with the game; _scratch, _fuel and _fit are per-call work space
+const LAYERS = ['site', 'pressure', '_emitted', 'burn', 'burnDays', 'scorch', 'wet', 'cleared'];
+const COUNTERS = ['fireStamina', 'lastNaturalFire', 'burntOutTotal', 'seeded', 'lastRain'];
+
 export class Vegetation {
   /** @param world shared world; world.vegetation is created here when absent (plain test worlds). */
   constructor(world, seed = 1) {
@@ -528,6 +532,24 @@ export class Vegetation {
       n++;
     }
     return n * this.cellHa;
+  }
+
+  /** Every layer and counter, for a saved game. */
+  saveState() {
+    const v = this.world.vegetation, layers = { cover: v.cover, natural: v.natural };
+    for (const k of LAYERS) layers[k] = this[k];
+    const counters = {};
+    for (const k of COUNTERS) counters[k] = this[k];
+    return { layers, counters };
+  }
+  restoreState(s) {
+    const v = this.world.vegetation;
+    v.cover.set(s.layers.cover); v.natural?.set(s.layers.natural);
+    for (const k of LAYERS) this[k].set(s.layers[k]); // in place: world.vegetation shares these arrays
+    for (const k of COUNTERS) this[k] = s.counters[k];
+    this._hc?.clear();
+    v.version++;
+    v.fireVersion = ++this.fireVersion;               // a number no renderer has seen, so all of them update
   }
 
   snapshot() { return { cover: Float32Array.from(this.cover), site: Float32Array.from(this.site) }; }

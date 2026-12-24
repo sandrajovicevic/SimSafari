@@ -194,6 +194,30 @@ export default {
     }
   },
 
+  save: () => ({
+    density, densityRng: densityRng.getState(), useToday, useYesterday,
+    vehicles: vehicleArr.map((v) => {
+      const plain = {};
+      for (const k in v) if (k !== '_seq' && (v[k] === null || typeof v[k] !== 'object')) plain[k] = v[k];
+      return { plain, tour: v._tour, route: v._route, rng: v._rng.getState() };
+    }),
+  }),
+  restore(data) {
+    clearAll();
+    for (const d of data.vehicles) {
+      const p = d.plain;
+      if (!graph || !getEdge(graph, p.edge)) continue;
+      // colours and passengers are drawn from the vehicle's id, so the same truck comes back
+      const v = createVehicle(ctx, kit, graph, p.id, p.kind, p.edge, p.s, p._forward, d.tour ? { tour: d.tour } : {});
+      if (!v) continue;
+      Object.assign(v, p); v._tour = d.tour; v._route = d.route; v._rng.setState(d.rng);
+      addVehicle(v);
+      ctx.events.emit('vehicle:spawned', { id: v.id });
+    }
+    density = data.density; densityRng.setState(data.densityRng);
+    useToday = data.useToday; useYesterday = data.useYesterday;
+  },
+
   update(dt, t) {
     void t;
     if (!ctx || !kit || !graph) return;

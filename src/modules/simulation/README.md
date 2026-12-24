@@ -67,6 +67,7 @@ getHistory(days=60) → {day, cash, income, expenses, visitors}[]
 getVisitorSatisfaction() → number                 // 0..1
 setTicketPrice(p)                                 // clamped 0..500
 takeLoan(amount) / repayLoan(amount)              // ~0.0004/day interest accrual
+saveState() / restoreState(s) → on the Simulation: the whole state for a saved game; the days that follow are identical
 getManagement() → { staff:{role:{label,n,wage,refWage,need,covers,per}}, morale, bankrupt, ticketPrice, fairPrice,
                     loans, maxLoan, interestPerDay, cash }   // 2026-12-24: what ui's management panel shows
 recordSale(species, habitatId)                    // take one sold animal off the books (not 'left')

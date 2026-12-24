@@ -1,6 +1,7 @@
 // Inline SVG icon set (24×24 grid, stroke-based, currentColor). Drawn by hand — no image files, no emoji.
 
 const P = {
+  save: '<path d="M5 4.5h11l3 3v12H5z"/><path d="M8.5 4.5v5h6v-5M8 19.5v-6h8v6"/>',
   coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2v9.6M9.6 9.6h3.6a1.6 1.6 0 0 1 0 3.2h-2.4a1.6 1.6 0 0 0 0 3.2H14.4"/>',
   visitors: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.4a3 3 0 0 1 0 5.2M20.5 19a5.5 5.5 0 0 0-3.7-5.2"/>',
   star: '<path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',

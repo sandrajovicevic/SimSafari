@@ -361,6 +361,17 @@ export const CSS = `
 .sf .gameover .panel { width: 480px; padding: 24px; text-align: center; }
 .sf .gameover h2 { margin: 0 0 8px; font-size: 22px; }
 /* ---------- objectives panel (Wave P3) ---------- */
+.sf .sv-new { display: flex; gap: 8px; }
+.sf .sv-new input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: rgba(0,0,0,0.3); border: 1px solid var(--line); border-radius: 7px; padding: 0 11px; height: 32px; }
+.sf .sv-new input:focus { outline: none; border-color: var(--accent); }
+.sf .sv .low { color: var(--bad); }
+.sf .sv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.sf .sv-row .k { flex: 1; min-width: 200px; }
+.sf .sv-row .k b { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.sf .sv-row .k small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+.sf .sv-act { display: flex; gap: 6px; }
+.sf .sv-ask { flex-basis: 100%; display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.sf .sv-ask span { flex: 1; }
 .sf .mg-row { display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(190px, 1fr); align-items: center; gap: 14px; padding: 9px 0; }
 .sf .mg-row + .mg-row { border-top: 1px solid var(--line); }
 .sf .mg-row .k b { font-weight: 600; font-size: 13px; }

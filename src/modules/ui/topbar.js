@@ -64,8 +64,9 @@ export function createTopbar(root, s) {
   const btnManage = el('button.btn.icon', { 'data-tip': 'Park management — tickets, staff, loans', 'data-key': 'P', 'data-tip-pos': 'below', onclick: () => s.api.openPanel('manage') }, icon('staff'));
   const btnReport = el('button.btn.icon', { 'data-tip': 'Daily report', 'data-key': 'J', 'data-tip-pos': 'below', onclick: () => s.api.openPanel('report') }, icon('report'));
   const btnSettings = el('button.btn.icon', { 'data-tip': 'Settings', 'data-key': 'O', 'data-tip-pos': 'below', onclick: () => s.api.openPanel('settings') }, icon('gear'));
+  const btnSaves = el('button.btn.icon', { 'data-tip': 'Save and load', 'data-key': 'L', 'data-tip-pos': 'below', onclick: () => s.api.openPanel('saves') }, icon('save'));
   const btnGuide = el('button.btn.icon', { 'data-tip': 'Field guide — species, plants, quiz', 'data-key': 'B', 'data-tip-pos': 'below', onclick: () => s.api.openPanel('guide') }, icon('book'));
-  const btns = el('div.tb-seg.end.tb-btns', null, btnManage, btnCamp, btnGuide, btnObjectives, btnReport, btnSettings);
+  const btns = el('div.tb-seg.end.tb-btns', null, btnManage, btnCamp, btnGuide, btnObjectives, btnReport, btnSaves, btnSettings);
 
   const node = el('div.topbar.pe', null, park, cash, visitors, reputation, clock, weather, btns);
   root.appendChild(node);

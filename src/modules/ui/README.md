@@ -21,7 +21,7 @@ a UI exception can never stop rendering. The only module allowed to read the DOM
   per-frame cost (built once per settings-open); rendered through `dom.js`'s `el()`/null-filtering
   append — never native `Element.append` (which stringifies null arguments into visible text, the
   09-22 toolbar bug).
-* Keyboard: `Space` pause · `,`/`.` speed (steps 1/3/10) · `J` report · `G` objectives (Wave P3) · `C` camp & advisors (Wave P4) · `P` park management · `O` settings · `M` minimap ·
+* Keyboard: `Space` pause · `,`/`.` speed (steps 1/3/10) · `J` report · `G` objectives (Wave P3) · `C` camp & advisors (Wave P4) · `P` park management · `L` save and load · `O` settings · `M` minimap ·
   `H` hide UI · `1`–`9` toolbar categories.
 
 ## Public API — `ctx.modules.get('ui')`
@@ -94,6 +94,11 @@ isEnabled() → bool
   actually awarded). A head-count hold reads as "6+ lions for 60 days running". Both drive a *real* mission through the
   simulation API (present in this showcase's optional-dependency closure) with `autoReport` off so the
   report modal doesn't cover the panel.
+
+### Save and load panel (2026-12-24)
+* `saves.js` — top-bar disk button or `L`: named saves (load, replace, delete, each confirmed in its row), the autosaves and
+  starting a new park. It only calls `ctx.app.saves`; storage and the start screen are core's (`src/core/Saves.js`,
+  `StartScreen.js`). Gap: saves cannot be exported, and sound volume and the frame-rate switch are not part of a save.
 
 ### Park management panel (2026-12-24)
 * `manage.js` — top-bar staff button or `P`: ticket price, hire / let go and wages per job with today's need, and the bank loan
