@@ -509,8 +509,8 @@ Every file's author, source and changes are listed in [docs/ASSETS.md](docs/ASSE
 
 ## Licence
 
-`package.json` declares the code as MIT, but the repository does not include a licence file yet. Third-party assets keep
-their own licences, listed in [docs/ASSETS.md](docs/ASSETS.md).
+The code is released under the [MIT licence](LICENSE): you may use, change and share it if you keep the copyright notice.
+The licence does not cover third-party assets. Those keep their own licences, listed in [docs/ASSETS.md](docs/ASSETS.md).
 
 *SimSafari* and *Maxis* are trademarks of their respective owners and are used here only to describe the inspiration for
 this project.

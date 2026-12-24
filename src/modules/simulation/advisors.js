@@ -69,7 +69,7 @@ const RULES = [
     text: () => 'Poachers are circling. Rangers, wages and the village\'s goodwill are the only things they respect.' },
   { advisor: 'liaison', key: 'understaffed', level: 'warn', start: 0.7, clear: 0.8, dir: 'below',
     metric: (r) => { const c = r.staffCoverage || {}; let worst = null; for (const k in c) worst = Math.min(worst ?? 1, c[k]); return worst; },
-    text: (r) => { const c = r.staffCoverage || {}; const gaps = Object.keys(c).filter((k) => c[k] < 0.8); return `${gaps.map((g) => g + 's').join(', ')} cannot cover the park — care, guiding and morale all suffer.`; } },
+    text: (r) => { const c = r.staffCoverage || {}; const gaps = Object.keys(c).filter((k) => c[k] < 0.8); const last = gaps.pop(); return `Not enough ${gaps.length ? gaps.join(', ') + ' and ' : ''}${last} staff to cover the park — care, guiding and morale all suffer.`; } },
   { advisor: 'liaison', key: 'morale-low', level: 'warn', start: 0.4, clear: 0.5, dir: 'below',
     metric: (r) => r.morale ?? null,
     text: () => 'Crew morale is low — wages, workload or the village. Unhappy staff cost you everywhere.' },
