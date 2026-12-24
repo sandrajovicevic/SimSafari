@@ -30,6 +30,7 @@ lions, and every herd is limited by the land you give it.
 
 ## Contents
 
+- [My role and the agents' role](#my-role-and-the-agents-role)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Quick start](#quick-start)
@@ -44,6 +45,25 @@ lions, and every herd is limited by the land you give it.
 - [Contributing](#contributing)
 - [Credits](#credits)
 - [Licence](#licence)
+
+## My role and the agents' role
+
+**The idea and the brief are mine.** I wanted a modern management game in the spirit of the 1998 original. I started from a
+written brief: one folder per module, builder agents, a separate critic agent that writes no code, screenshots instead of
+claims, and scores that are never inflated. Claude checked the brief before any work began and found that it compared the
+game with itself. I had it changed so that the 1998 game sets the scope of the gameplay.
+
+**Decisions I made along the way**
+
+- **Salt licks don't promise more sightings.** I first asked for the effect to be made real. When measurements showed it
+  could just as easily lower sightings, I dropped the claim ([the record](docs/requests/p5.md)).
+- **Lions are not released in pairs on small maps.** The pair died out in all three tests, so I rejected the idea
+  ([#36](https://github.com/sandrajovicevic/SimSafari/pull/36)).
+- **No agent pushes straight to `main`.** I had set up a daily agent that worked by itself. I paused it so that changes
+  go through reviewed pull requests ([the workflow](.github/workflows/dev-agent.yml)).
+
+**What the agents did.** They wrote the code, tests and documentation, took the screenshots, and reviewed each other's
+work. Most of it was done with Claude Code, and some with Z Code.
 
 ## Features
 
@@ -382,8 +402,8 @@ If a model or texture is missing, the game falls back to a version generated in 
 
 ### The process
 
-SimSafari was built by directing AI coding agents ([Claude Code](https://claude.com/claude-code)), with a person
-setting the goals and making the decisions. The work ran in rounds:
+I built SimSafari by directing AI coding agents, mainly [Claude Code](https://claude.com/claude-code).
+[My role](#my-role-and-the-agents-role) is described above. The work ran in rounds:
 
 1. A written spec for each part, in [`docs/specs`](docs/specs).
 2. A *builder* agent that could change only its own module.
