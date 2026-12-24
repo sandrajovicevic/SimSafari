@@ -8,13 +8,13 @@ const CSS = `
 #start .err { color: #ffb4a3; }
 #start ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 #start button { width: 100%; box-sizing: border-box; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 12px 16px; border-radius: 10px;
-  background: rgba(14,18,24,.72); border: 1px solid rgba(255,255,255,.14); display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+  background: rgba(14,18,24,.72); border: 1px solid rgba(255,255,255,.14); display: grid; gap: 2px; }
 #start button:hover, #start button:focus-visible { border-color: #f2b23e; outline: none; }
 #start button b { font-weight: 650; overflow-wrap: anywhere; }
-#start button small { color: #b3bdc7; font-size: 13px; text-align: right; }
+#start button small { color: #b3bdc7; font-size: 13px; }
 #start button.main { background: #f2b23e; border-color: #f2b23e; color: #2a1a05; }
 #start button.main small { color: #5a3b0c; }
-#start button.new { margin-top: 18px; justify-content: center; }`;
+#start button.new { margin-top: 18px; }`;
 
 const money = (n) => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US');
 export const saveSummary = (r) => `Day ${r.day} · ${money(r.cash)} · ${r.animals} animals`;

@@ -180,5 +180,11 @@ export class Saves {
   load(id) { reloadFor({ load: id }); }
   newPark() { reloadFor({ fresh: true }); }
   /** Go to another address of this game (a changed setting) and carry on with the same park. */
-  async continueAt(url) { if (await this.autosave()) reloadFor({ load: AUTO }, url); else window.location.href = url; }
+  async continueAt(url) {
+    const known = this.failed;
+    while (this._busy) await new Promise((r) => setTimeout(r, 50));
+    if (await this.autosave()) reloadFor({ load: AUTO }, url);
+    else if (known) window.location.href = url;   // the player was told, and chose it again
+    else this.app.events.emit('ui:notify', { level: 'warn', text: 'The park could not be saved, so the page was not reloaded. Choose it again to start a new park with this setting.' });
+  }
 }

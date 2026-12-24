@@ -101,6 +101,21 @@ await page.locator('.sv-ask .btn', { hasText: 'Delete' }).click();
 await page.waitForFunction(async () => (await window.__SIM__.app.saves.list()).length === 2);
 check('a save can be deleted', true);
 
+// ---- the two saves a player does not ask for
+await ev(() => {
+  const S = window.__SIM__; S.world.economy.cash = 123456; S.events.emit('tool:applied', { tool: 'test' });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  delete document.visibilityState;
+});
+await page.waitForFunction(async () => (await window.__SIM__.app.saves.list()).find((r) => r.id === 'auto').cash === 123456);
+check('leaving the tab saves the park', true);
+await ev(() => { window.__SIM__.world.economy.cash = 98765; });
+await page.keyboard.press('Escape'); await page.keyboard.press('o');
+await page.locator('.settings .seg button', { hasText: 'Medium' }).click();
+await page.waitForFunction(() => !window.__dump); await ready();
+check('changing the graphics quality carries on with the same park', await ev(() => window.__SIM__.world.economy.cash === 98765 && window.__SIM__.params.quality === 'medium'));
+
 check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
