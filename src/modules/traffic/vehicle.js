@@ -304,7 +304,8 @@ export function poseVehicle(ctx, kit, graph, v) {
   const nSeats = v._handle.seatSlots.length;
   for (let i = 0; i < nSeats && i < seatMounts.length; i++) {
     const m = seatMounts[i];
-    const yaw = (v._state === 'sighting' && i > 0) ? v._sightYaw * 0.6 : 0;
+    // nobody sits perfectly square: a small fixed turn per seat and vehicle, none for the driver
+    const yaw = i === 0 ? 0 : (((v._seq * 5 + i * 37) % 11) - 5) * 0.045 + (v._state === 'sighting' ? v._sightYaw * 0.6 : 0);
     _seatQ.setFromAxisAngle(UP, yaw);
     _tmpV.set(m.x, m.y, m.z).applyQuaternion(v._quat).add(v._pos);
     _wheelQ.copy(v._quat).multiply(_seatQ);

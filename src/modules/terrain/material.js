@@ -127,6 +127,16 @@ vec3 tAlbedo; float tRough; float tAo; vec3 tNormalW;
   float rmac2 = snoise(vWPos.xz * 0.055 + vWPos.y * 0.09 + 4.0) * 0.5 + 0.5;
   // rock macro floor 0.58 → 0.72: the darkest bands compounded with shade into charcoal on the escarpment
   alb *= mix(1.0, mix(0.72, 1.22, rmac) * mix(0.85, 1.12, rmac2), rockShare);
+  // Cliffs are layered: beds of slightly different tone and warmth that undulate along the face, with
+  // dark water streaks running down it. Sized in tens of metres, so a face reads as one formation.
+  if (rockShare * tri > 0.02) {
+    float along = wxz.x * 0.8 + wxz.y * 0.6;
+    float yb = vWPos.y + 2.2 * snoise(wxz * 0.018 + 3.7) + 0.5 * snoise(wxz * 0.11);
+    float bed = snoise(vec2(yb * 0.16, along * 0.004)) * 0.6 + snoise(vec2(yb * 0.47 + 9.0, along * 0.011)) * 0.4;
+    float streak = smoothstep(0.25, 0.85, snoise(vec2(along * 0.21, vWPos.y * 0.022)) * 0.6 + snoise(vec2(along * 0.63 + 5.0, vWPos.y * 0.05)) * 0.4);
+    vec3 strata = mix(vec3(0.80, 0.77, 0.76), vec3(1.26, 1.12, 0.94), smoothstep(-0.55, 0.55, bed)) * mix(1.0, 0.70, streak);
+    alb *= mix(vec3(1.0), strata, rockShare * tri);
+  }
   float dust = c1.a; float rbed = c1.b;
   alb = mix(alb, alb * vec3(1.10, 0.98, 0.84) + vec3(0.10, 0.075, 0.045), clamp(dust * 1.2, 0.0, 1.0) * b[2]);
   alb *= mix(1.0, 0.55, rbed);
@@ -197,14 +207,32 @@ ${GLSL_NOISE}
 // (29 m) the same cells became 3.2 m polygons — the "metre-scale voronoi webbing" on every river bank
 // (critic terrain r5). Its B lookup is mip-biased +5 (≈ 32× blur: a 114 px cell → ~3 px) so the B
 // scale contributes only tone variation, not a second, giant crack lattice.
+// Non-repeating lookup for rock faces: the same photo at two pseudo-random offsets, the pair picked by a
+// slow noise and cross-faded where it changes (after I. Quilez, "texture repetition"). Gradients come from
+// the unshifted uv, so mips stay continuous across the switch. Rotated so no tile edge is ever level.
+void sampleFree(vec2 p, float layer, out vec4 A, out vec4 Nn){
+  float k = clamp(snoise(p * 0.055) * 0.5 + 0.5, 0.0, 1.0) * 8.0;
+  float i = floor(k), f = fract(k);
+  vec2 oa = sin(vec2(3.0, 7.0) * i) * 3.1, ob = sin(vec2(3.0, 7.0) * (i + 1.0)) * 3.1;
+  vec2 uv = p * uInvScaleT, gx = dFdx(uv), gy = dFdy(uv);
+  vec4 a0 = textureGrad(tAlb, vec3(uv + oa, layer), gx, gy), a1 = textureGrad(tAlb, vec3(uv + ob, layer), gx, gy);
+  vec4 n0 = textureGrad(tNrm, vec3(uv + oa, layer), gx, gy), n1 = textureGrad(tNrm, vec3(uv + ob, layer), gx, gy);
+  float m = smoothstep(0.2, 0.8, f - 0.1 * dot(a0.rgb - a1.rgb, vec3(1.0)));
+  A = mix(a0, a1, m); Nn = mix(n0, n1, m);
+}
 void sampleLayer(float layer, float tri, vec2 uvA, vec2 uvB, vec3 bw, vec3 P, float mb, out vec4 A, out vec4 Nn){
   float bB = layer > 4.5 ? 5.0 : 0.0;
   A  = mix(texture(tAlb, vec3(uvA, layer)), texture(tAlb, vec3(uvB, layer), bB), mb);
   Nn = mix(texture(tNrm, vec3(uvA, layer)), texture(tNrm, vec3(uvB, layer), bB), mb);
   if (tri > 0.004) {
     vec2 uX = P.zy * uInvScaleT, uZ = P.xy * uInvScaleT;
-    vec4 aX = texture(tAlb, vec3(uX, layer)), aZ = texture(tAlb, vec3(uZ, layer));
-    vec4 nX = texture(tNrm, vec3(uX, layer)), nZ = texture(tNrm, vec3(uZ, layer));
+    vec4 aX, aZ, nX, nZ;
+    if (layer == 3.0) {           // rock is the only layer whose faces are tall enough to show the tile
+      sampleFree(rot2(P.zy, 0.19), layer, aX, nX); sampleFree(rot2(P.xy, -0.23) + 17.0, layer, aZ, nZ);
+    } else {
+      aX = texture(tAlb, vec3(uX, layer)); aZ = texture(tAlb, vec3(uZ, layer));
+      nX = texture(tNrm, vec3(uX, layer)); nZ = texture(tNrm, vec3(uZ, layer));
+    }
     A  = mix(A,  aX * bw.x + A  * bw.y + aZ * bw.z, tri);
     Nn = mix(Nn, nX * bw.x + Nn * bw.y + nZ * bw.z, tri);
   }
@@ -276,8 +304,8 @@ export function createTerrainMaterial(ctx, layers, control, detail) {
 }
 #endif`);
   };
-  // v13: control mips + wider blend at range. v12: #38 (landed first) took v11; this branch bumps per the PR #37 review note
-  m.customProgramCacheKey = () => 'terrain-splat-v13';
+  // v14: non-repeating rock faces with strata. v13: control mips + wider blend at range. v12: #38 (landed first) took v11; this branch bumps per the PR #37 review note
+  m.customProgramCacheKey = () => 'terrain-splat-v14';
   return m;
 }
 

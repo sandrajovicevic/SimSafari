@@ -6,6 +6,7 @@ export const presets = {
   kopje:      { camera: { target: [-300, -190], distance: 175, pitch: 19, yaw: 305 }, tod: 17,   description: 'Granite kopje — piled boulders with lichen, long evening shadows' },
   river:      { camera: { target: [0, 0], distance: 130, pitch: 30, yaw: 120 }, tod: 9,    description: 'River channel, sand bars, wetland margin and green floodplain in morning light' },
   escarpment: { camera: { target: [0, -330], distance: 430, pitch: 14, yaw: 12 }, tod: 7,    description: 'Escarpment ridge along the north edge at sunrise: cliff band, talus, plateau' },
+  cliff:      { camera: { target: [0, -380], distance: 95, pitch: 8, yaw: 12 }, tod: 10,   description: 'Escarpment face at 60-120 m in raking light: the rock texture must not repeat visibly' },
   close:      { camera: { target: [0, 0], distance: 26, pitch: 24, yaw: 200 }, tod: 16,   description: 'Ground detail at the river bank: grass, cracked mud, sand and water edge' },
   night:      { camera: { target: [0, 0], distance: 220, pitch: 24, yaw: 120 }, tod: 21.5, description: 'Night over the river bend and a kopje silhouette' },
 };
@@ -40,6 +41,7 @@ export async function stage(ctx, presetName) {
 
   // escarpment: foot of the cliff, mid-map, looking north
   setTarget(presets.escarpment, 0, f.escarpment.zLine + 60);
+  setTarget(presets.cliff, 0, f.escarpment.zLine + 10);
 
   // plains: keep the default anchor but make sure it's away from the river / pans (seed variance)
   const [px, pz] = presets.plains.camera.target;

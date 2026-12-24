@@ -6,6 +6,7 @@
 // really is flat-topped: every branch is grown toward a target point ON that surface.
 import * as THREE from 'three';
 import { remapCards } from './cards.js';
+import { baobabPlan, buildBaobabTrunk, bakeTipTufts } from './landmarks.js';
 
 // ---------------------------------------------------------------------------------------------------------
 // small geometry accumulator
@@ -381,64 +382,6 @@ export function deadSkeleton(rng) {
   });
 }
 
-/**
- * Baobab (Adansonia digitata): a fat bottle trunk built as a lathe with circumferential lobes,
- * then a few stubby root-like limbs. Returns a skeleton plus its own trunk geometry builder.
- */
-export function baobabSkeleton(rng) {
-  const H = rng.range(11.0, 17.0);
-  const trunkH = H * rng.range(0.50, 0.62);
-  const R = H * rng.range(0.15, 0.21);      // base radius: 1.8 – 3.5 m
-  const crownR = H * rng.range(0.34, 0.46);
-  const crownDepth = H * rng.range(0.20, 0.28);
-  const skel = growCanopy(rng, {
-    H, trunkH,
-    trunkR: R * 0.42,
-    crownR, crownDepth,
-    crownPow: 1.4,
-    limbs: rng.int(4, 6),
-    maxDepth: 4, forkP: 0.68, forkFrom: 0, jitter: 0.26, taper: 0.66, stepF: 0.55, lean: 0.05,
-  });
-  skel.crownDepth = crownDepth; skel.crownPow = 1.4;
-  // replace the slender trunk segments with a lathe profile
-  skel.segs = skel.segs.filter((s) => s.depth >= 0);
-  skel.lathe = { H: trunkH, R, lobes: rng.int(5, 8), lobeAmp: rng.range(0.06, 0.13), seedA: rng.range(0, 6.28), bulge: rng.range(0.10, 0.22) };
-  skel.trunkR = R;
-  return skel;
-}
-
-/** Lathe trunk for the baobab: r(t) = R * profile(t), modulated by circumferential lobes. */
-export function bakeLatheTrunk(L, { lod = 0 } = {}) {
-  const buf = new MeshBuf();
-  const rings = lod > 0 ? 5 : 10;
-  const sides = lod > 0 ? 8 : 16;
-  const prof = (t) => (1 - Math.pow(t, 1.35)) * (1 + L.bulge * Math.sin(t * Math.PI * 1.15)) * (t > 0.86 ? (1 - (t - 0.86) * 2.2) : 1);
-  const base = buf.count;
-  for (let j = 0; j <= rings; j++) {
-    const t = j / rings;
-    const y = L.H * t;
-    const rr = Math.max(0.06, L.R * prof(t));
-    for (let i = 0; i <= sides; i++) {
-      const a = (i / sides) * Math.PI * 2;
-      const lobe = 1 + L.lobeAmp * Math.cos(a * L.lobes + L.seedA + t * 1.4);
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const r2 = rr * lobe;
-      // approximate normal: radial, tilted by the profile slope
-      const dt = 0.02;
-      const slope = (L.R * prof(Math.min(1, t + dt)) - L.R * prof(Math.max(0, t - dt))) / (L.H * 2 * dt);
-      let nx = ca, ny = -slope, nz = sa;
-      const nl = Math.hypot(nx, ny, nz) || 1;
-      buf.vert(ca * r2, y, sa * r2, nx / nl, ny / nl, nz / nl, i / sides * 3, t * L.H / 3.0);
-    }
-  }
-  const stride = sides + 1;
-  for (let j = 0; j < rings; j++) for (let i = 0; i < sides; i++) {
-    const a = base + j * stride + i, b = a + 1, c = a + stride, d = c + 1;
-    buf.quad(a, b, d, c);
-  }
-  return buf.geometry();
-}
-
 /** Merge two geometries that share the same attribute layout. */
 export function mergeGeom(a, b) {
   if (!a) return b; if (!b) return a;
@@ -478,9 +421,9 @@ export function buildTreeVariant(kind, rng, leafCells = null) {
     leafPlan0 = { count: 620, size: skel.crownR * 0.30, tiltBias: 0.40, aspect: 0.90, ragged: 0.26, snap: 0.26, roof: 60 };
     leafPlan1 = { count: 115, size: skel.crownR * 0.68, tiltBias: 0.40, aspect: 0.90, ragged: 0.26, snap: 0.26, roof: 20 };
   } else if (kind === 'baobab') {
-    skel = baobabSkeleton(rng);
-    leafPlan0 = { count: 300, size: skel.crownR * 0.26, tiltBias: 0.45, aspect: 0.9, ragged: 0.30, snap: 0.38, roof: 26 };
-    leafPlan1 = { count: 58, size: skel.crownR * 0.58, tiltBias: 0.45, aspect: 0.9, ragged: 0.30, snap: 0.38, roof: 8 };
+    skel = baobabPlan(rng);
+    leafPlan0 = { perTip: 3, size: leafCells ? 1.7 : 1.3, spread: 0.75 };
+    leafPlan1 = { perTip: 1, size: leafCells ? 2.8 : 2.2, spread: 0.6 };
   } else {
     skel = deadSkeleton(rng);
     leafPlan0 = null; leafPlan1 = null;
@@ -489,11 +432,11 @@ export function buildTreeVariant(kind, rng, leafCells = null) {
   const lods = [];
   for (let lod = 0; lod < 2; lod++) {
     let bark = bakeBark(skel, { lod, maxDepth: lod === 0 ? 99 : 3, vScale: kind === 'baobab' ? 3.0 : 1.4 });
-    if (skel.lathe) bark = mergeGeom(bakeLatheTrunk(skel.lathe, { lod }), bark);
+    if (skel.trunk) bark = mergeGeom(buildBaobabTrunk(skel.trunk, lod), bark);
     const plan = lod === 0 ? leafPlan0 : leafPlan1;
     const lr = rng.fork('leaf' + lod);
     // photo sprigs fill their card better than the painted leaf disc did, so fewer, larger cards do
-    const leaf = plan ? bakeLeafDisc(skel, lr, leafCells ? { ...plan, count: Math.round(plan.count * (lod ? 1.7 : 1)), roof: Math.round((plan.roof ?? plan.count * 0.16) * 0.5), size: plan.size * (lod ? 0.95 : 1.3), aspect: 1, airy: true } : plan) : null;
+    const leaf = skel.trunk ? bakeTipTufts(skel, lr, plan) : plan ? bakeLeafDisc(skel, lr, leafCells ? { ...plan, count: Math.round(plan.count * (lod ? 1.7 : 1)), roof: Math.round((plan.roof ?? plan.count * 0.16) * 0.5), size: plan.size * (lod ? 0.95 : 1.3), aspect: 1, airy: true } : plan) : null;
     if (leaf && leafCells) remapCards(leaf, leafCells, lr);
     lods.push({ bark, leaf });
   }

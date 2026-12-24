@@ -10,7 +10,8 @@ import { BIOME, OCC } from '../../core/World.js';
 import { presets, stage } from './showcase.js';
 import * as TEX from './textures.js';
 import { buildTreeVariant } from './trees.js';
-import { buildBoulder, buildTermiteMound, buildLog, buildShrub } from './rocks.js';
+import { buildBoulder, buildLog, buildShrub } from './rocks.js';
+import { moundPlan, buildMound } from './landmarks.js';
 import { GrassField } from './grass.js';
 import { loadCards, keepCoverage, sameNormalBothSides, cardStar, CARD_GAIN, SPRIG_CELLS, BUSHES } from './cards.js';
 import { bakeImposter, imposterMaterial, imposterGeometry } from './imposter.js';
@@ -280,7 +281,7 @@ const LEAF_PHOTO = {
   leafFever: ['fever', [0.1000, 0.1330, 0.0400], [0, 2, 3]],
   leafBroad: ['broad', [0.0600, 0.0950, 0.0320], [3, 0]],
 };
-const BARK_PHOTO = { barkAcacia: 'bark-acacia', barkFever: 'bark-fever', barkBaobab: 'bark-baobab', barkDead: 'bark-dead' };
+const BARK_PHOTO = { barkAcacia: 'bark-acacia', barkFever: 'bark-fever', barkBaobab: 'bark-baobab', barkDead: 'bark-dead', clay: 'termite' };
 const ROCKS = ['slab', 'tor', 'ledge', 'block'];
 
 /** Swap scanned bark, leaves, bushes and boulders in. Anything missing keeps its procedural version. */
@@ -436,11 +437,11 @@ function buildSpecies(cards = {}) {
 
   // termite mounds
   const mounds = [];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
+    const plan = moundPlan(rng.fork('mound' + i));
     mounds.push({
       height: 2, crownR: 1,
-      lodParts: [[{ geo: buildTermiteMound(rng, { rings: 12, sides: 16 }), mat: M.clay }],
-        [{ geo: buildTermiteMound(rng.fork('m' + i), { rings: 5, sides: 8 }), mat: M.clay }]],
+      lodParts: [[{ geo: buildMound(plan, 0), mat: M.clay }], [{ geo: buildMound(plan, 1), mat: M.clay }]],
       groups: [null, null],
     });
   }

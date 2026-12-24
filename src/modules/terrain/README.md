@@ -171,6 +171,7 @@ seed 1.
 | kopje | 17 | 36 | 1,123,692 | 0 |
 | river | 9 | 38 | 1,189,228 | 0 |
 | escarpment | 7 | 40 | 1,254,764 | 0 |
+| cliff | 10 | 30 | 927,084 | 0 |
 | night | 21.5 | 44 | 1,353,068 | 0 |
 
 Terrain + water draw calls: 16 chunk meshes (4×4, always resident) + 1 water mesh + 1 apron mesh =
@@ -368,10 +369,11 @@ branch bumped — see the V1 §2 section above).
   emissive lamp point-lights and reflective paint on top of the same base lighting — the ground
   material itself is not brighter. This looks like an `environment`-owned ambient/moonlight
   intensity issue, out of scope for this module to fix.
-* **Triplanar rock is a single macro pattern repeated at two scales**, not a true multi-frequency
-  rock shader; at extreme close range (< 3 m) on a cliff face the two-scale blend can still be
-  spotted as a repeat, though anisotropy and the two UV scales (6.5 m / two-scale planar) keep it
-  from tiling obviously at showcase distances.
+* **Rock faces no longer tile (2026-12-24)**, `material.js: sampleFree`. On steep rock the X and Z projections
+  cross-fade two randomly offset copies of the photo and are rotated, and `strata` adds undulating beds and water
+  streaks. This costs 8 texture reads instead of 4 on steep rock pixels; frame time was **not** measured on a real
+  GPU. The 1.4 m detail normal (faded out by 220 m) still repeats close up, and the cliff's top edge is still
+  jagged at the 2 m height grid.
 * **Kopje boulders are still one shared parametric block generator** (superellipse + fracture
   planes) rather than hand-varied forms; three kopjes from three different seeds will feel like the
   same "species" of rock formation, just recombined.

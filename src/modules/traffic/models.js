@@ -10,10 +10,10 @@ export const MODEL_GROUPS = ['paint', 'trim', 'metal', 'glass'];
 
 // Mounts in metres, body origin on the ground under the wheelbase centre, forward +Z. `half` = |x|.
 const LAYOUT = {
-  safari: {
-    wheelR: 0.44, wheelW: 0.30, track: 0.79, zF: 1.44, zR: -1.42, spare: [0.12, 1.13, -2.33],
-    head: [0.635, 0.925, 2.12], tail: [0.85, 1.03, -2.12], driver: [-0.42, 0.80, -0.16],
-    seats: [[0.42, 0.80, -0.16], [-0.42, 0.82, -0.72], [0.42, 0.82, -0.72], [0, 0.82, -0.74]],
+  safari: { // open game viewer: driver, then rows of 3, 3 and 2 climbing to the back (ROWS in the converter)
+    wheelR: 0.41, wheelW: 0.26, track: 0.79, zF: 1.44, zR: -2.16, spare: [0, 0.95, -3.24],
+    head: [0.635, 0.885, 2.12], tail: [0.85, 1.00, -3.04], driver: [-0.42, 0.82, 0.08],
+    seats: [[-0.52, 1.09, -0.98], [0.52, 1.09, -0.98], [-0.52, 1.29, -1.76], [0.52, 1.29, -1.76], [-0.31, 1.49, -2.54], [0.31, 1.49, -2.54], [0, 1.09, -0.98], [0, 1.29, -1.76]],
   },
   ranger: {
     wheelR: 0.44, wheelW: 0.30, track: 0.79, zF: 1.44, zR: -1.42, spare: [0.12, 1.13, -2.33],
@@ -43,8 +43,8 @@ function grouped(gltf, names) {
 }
 
 export async function loadVehicleModels(ctx, kindIds) {
-  const files = await Promise.all([...kindIds, 'wheel'].map((n) => ctx.assets.gltf(`${DIR}${n}.glb`)));
-  const wheelFile = files.pop();
+  const files = await Promise.all([...kindIds, 'guest', 'wheel'].map((n) => ctx.assets.gltf(`${DIR}${n}.glb`)));
+  const wheelFile = files.pop(), guestFile = files.pop();
   const wheel = wheelFile ? grouped(wheelFile, ['tyre', 'rim']) : null;
   if (!wheel) return null;                    // bodies are cut without wheels: all or nothing
   const kinds = {};
@@ -64,7 +64,9 @@ export async function loadVehicleModels(ctx, kindIds) {
       driverMount, seatMounts, allSeatMounts: [driverMount, ...seatMounts],
     };
   });
-  return Object.keys(kinds).length === kindIds.length ? { kinds, wheel } : null;
+  const skin = guestFile?.scene.getObjectByName('skin')?.geometry, clothing = guestFile?.scene.getObjectByName('clothing')?.geometry;
+  const guest = skin && clothing ? { skin, clothing } : null;   // null keeps build.js's simple passengers
+  return Object.keys(kinds).length === kindIds.length ? { kinds, wheel, guest } : null;
 }
 
 /** Round headlamp lens (forward +Z) and upright tail lamp for the authored bodies. */
