@@ -1,4 +1,4 @@
-// Non-tree props: granite kopje boulders, termite mounds, fallen logs, thorn scrub.
+// Non-tree props: granite kopje boulders, fallen logs, thorn scrub.
 // All code-built, all instanced by index.js. UVs are baked per-triangle by dominant-axis projection
 // (a baked triplanar) so the granite set tiles across an irregular boulder without a visible seam.
 import * as THREE from 'three';
@@ -62,51 +62,6 @@ export function buildBoulder(rng, noise, { detail = 2, radius = 1 } = {}) {
   projectUv(flat, 0.34);
   flat.computeBoundingSphere();
   return flat;
-}
-
-/**
- * Cathedral termite mound: a tall fluted cone with buttress ridges and a couple of side chimneys.
- * Height 1.4 – 3.2 m; footprint ~ 1.3 × height / 2.
- */
-export function buildTermiteMound(rng, { rings = 12, sides = 16 } = {}) {
-  const H = rng.range(1.4, 3.2);
-  const R = H * rng.range(0.26, 0.40);
-  const flutes = rng.int(5, 9);
-  const fluteAmp = rng.range(0.14, 0.30);
-  const phase = rng.range(0, Math.PI * 2);
-  const lean = rng.range(0, 0.10), leanA = rng.range(0, Math.PI * 2);
-  const pos = [], nrm = [], uv = [], idx = [];
-  const prof = (t) => Math.pow(1 - t, 0.85) * (0.86 + 0.24 * Math.cos(t * 2.6));   // broad shoulders, blunt tip
-  for (let j = 0; j <= rings; j++) {
-    const t = j / rings;
-    const y = H * t;
-    const ox = Math.cos(leanA) * lean * H * t * t, oz = Math.sin(leanA) * lean * H * t * t;
-    for (let i = 0; i <= sides; i++) {
-      const a = (i / sides) * Math.PI * 2;
-      const fl = 1 + fluteAmp * (1 - t * 0.55) * Math.cos(a * flutes + phase + t * 1.1);
-      const rr = Math.max(0.03, R * prof(t) * fl);
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const dt = 0.03;
-      const slope = (R * prof(Math.min(1, t + dt)) - R * prof(Math.max(0, t - dt))) / (H * 2 * dt);
-      let nx = ca, ny = -slope, nz = sa;
-      const nl = Math.hypot(nx, ny, nz) || 1;
-      pos.push(ox + ca * rr, y, oz + sa * rr);
-      nrm.push(nx / nl, ny / nl, nz / nl);
-      uv.push((i / sides) * 2.2, t * H * 0.55);
-    }
-  }
-  const stride = sides + 1;
-  for (let j = 0; j < rings; j++) for (let i = 0; i < sides; i++) {
-    const a = j * stride + i, b = a + 1, c = a + stride, d = c + 1;
-    idx.push(a, b, d, a, d, c);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeBoundingSphere();
-  return g;
 }
 
 /** Fallen log: a slightly bent, tapered trunk lying along +X with two broken stubs. */

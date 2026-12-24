@@ -35,7 +35,8 @@ export class VehicleKit {
     this.headPool = new InstancedPool(lamps.head, this.lib.headlightMat, CAP_LIGHTS, { castShadow: false, receiveShadow: false, name: 'traffic-headlights' });
     this.tailPool = new InstancedPool(lamps.tail, this.lib.taillightMat, CAP_LIGHTS, { castShadow: false, receiveShadow: false, name: 'traffic-taillights' });
 
-    const parts = buildPassengerGeometry();
+    const parts = models?.guest || buildPassengerGeometry();
+    if (models?.guest) this.lib.skinMat.vertexColors = this.lib.clothingMat.vertexColors = true;   // hair, trousers and hats are baked in
     this.skinPool = new InstancedPool(parts.skin, this.lib.skinMat, CAP_SEATS, { name: 'traffic-passenger-skin' });
     this.clothPool = new InstancedPool(parts.clothing, this.lib.clothingMat, CAP_SEATS, { color: true, name: 'traffic-passenger-clothing' });
 

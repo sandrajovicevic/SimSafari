@@ -13,6 +13,7 @@ import { PLANTS, PLANT_INDEX } from '../../core/Plants.js';
 import { growCanopy, bakeBark, bakeLeafDisc } from './trees.js';
 import { buildShrub } from './rocks.js';
 import { buildTuft } from './grass.js';
+import { buildAloe } from './landmarks.js';
 import { grassClump, keepCoverage, sameNormalBothSides, remapCards, CARD_GAIN, SPRIG_CELLS } from './cards.js';
 
 const REBUILD_THROTTLE = 0.5; // seconds — contract: "throttled to at most once per 0.5 s"
@@ -35,49 +36,6 @@ const TREE_MAX_PER_CELL = 2;
 // ---------------------------------------------------------------------------------------------------------
 // new geometry (reuses trees.js/rocks.js/grass.js generators per docs/specs/p1-food-web.md §props.1)
 // ---------------------------------------------------------------------------------------------------------
-
-/** Aloe marlothii rosette: thick tapered blades radiating from a low centre, tips curling upward. */
-function buildAloeGeo(rng) {
-  const pos = [], nrm = [], uv = [], idx = [];
-  const blades = rng.int(13, 18);
-  const R = rng.range(0.45, 0.70);
-  for (let b = 0; b < blades; b++) {
-    const a = (b / blades) * Math.PI * 2 + rng.gaussian(0, 0.22);
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const len = R * rng.range(0.78, 1.05);
-    const w = R * rng.range(0.16, 0.22);
-    const curl = rng.range(0.55, 0.95); // fraction of length that arcs upward
-    const segs = 3;
-    const base = pos.length / 3;
-    for (let s = 0; s <= segs; s++) {
-      const t = s / segs;
-      const rr = t * len;
-      const y = Math.pow(t, 1.6) * len * curl * 0.42;
-      const hw = w * 0.5 * (1 - t * 0.82);
-      let nx = ca * 0.55, ny = 1.0, nz = sa * 0.55;
-      const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
-      if (s === segs) {
-        pos.push(ca * rr, y, sa * rr); nrm.push(nx, ny, nz); uv.push(0.5, t);
-      } else {
-        pos.push(ca * rr - sa * hw, y, sa * rr + ca * hw); nrm.push(nx, ny, nz); uv.push(0, t);
-        pos.push(ca * rr + sa * hw, y, sa * rr - ca * hw); nrm.push(nx, ny, nz); uv.push(1, t);
-      }
-    }
-    for (let s = 0; s < segs - 1; s++) {
-      const i0 = base + s * 2;
-      idx.push(i0, i0 + 2, i0 + 3, i0, i0 + 3, i0 + 1);
-    }
-    const last = base + (segs - 1) * 2;
-    idx.push(last, last + 2, last + 1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeBoundingSphere();
-  return g;
-}
 
 /** Knobthorn (Senegalia nigrescens): gnarled, wider-spreading crown than the umbrella thorn, less flat. */
 function knobthornSkeleton(rng) {
@@ -134,9 +92,10 @@ export function buildPlantAssets(ctx, mats, species, cards = {}) {
   if (cards.grass) keepCoverage(sameNormalBothSides(grassMat));
   ownedGeo.push(grassGeo); ownedMat.push(grassMat);
 
-  const aloeGeo = buildAloeGeo(rng.fork('aloe'));
-  const aloeMat = ctx.materials.standard({ color: 0x69785a, roughness: 0.55, metalness: 0, side: THREE.DoubleSide });
-  aloeMat.userData.cacheKeyExtra = 'plants:aloe';
+  const aloeGeo = buildAloe(rng.fork('aloe'));
+  const aloeMat = ctx.materials.standard({ color: 0xffffff, roughness: 0.52, metalness: 0, side: THREE.DoubleSide, vertexColors: true });
+  aloeMat.userData.cacheKeyExtra = 'plants:aloe2';
+  sameNormalBothSides(aloeMat);
   ownedGeo.push(aloeGeo); ownedMat.push(aloeMat);
 
   const sourPlum = buildShrub(rng.fork('sour_plum'), { height: rng.range(1.1, 1.9), cards: 18, cardSize: 0.75, stems: 4 });

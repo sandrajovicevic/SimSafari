@@ -23,6 +23,7 @@ P1 food-web plant catalogue (`core/Plants.js`, `docs/specs/p1-food-web.md`). See
 | `close` | `tools/shots/props-close-auto.png` | Ground detail: termite mound, thorn bush, fallen log, dead tree and boulder against dry grass |
 | `night` | `tools/shots/props-night-auto.png` | Moonlit acacia silhouettes over grass and a kopje (very dark after `environment`'s auto-exposure ceiling was tightened from 60→4 for physical realism — see Known gaps) |
 | `unburnt` | `tools/shots/after-props-unburnt.png` | Control for `burnt`: a wooded patch by the river at 14:00 with a staged uniform natural baseline, cover = natural (scatter drawn exactly as without the grid) |
+| `landmarks` | `tools/shots/props-landmarks-auto.png` | A baobab, two termite mounds and flowering aloes at 10-25 m |
 | `burnt` | `tools/shots/after-props-burnt.png` | Same view, cover staged to 0 in a 60 m disc and to 35 % of natural in a ring out to 95 m: grass, fever trees, acacias and scrub gone in the disc and thinned in the ring; rocks/termite mounds/logs stay |
 | `plants` | `tools/shots/props-plants-auto.png` | All 10 P1 food-web plants laid out with staged test cover (docs/specs/p1-food-web.md): four grass tussocks and the sour-plum bush/aloe row in front, umbrella thorn/knobthorn/marula/baobab spaced out behind — see "P1 vegetation layer" below |
 
@@ -219,12 +220,12 @@ here, so the grid is all zeros in the actual game today).
 | plant | form | mesh | reused generator |
 |---|---|---|---|
 | Red-oat grass, couch, weeping lovegrass, river sedge | grass | one shared tuft geometry, tinted per species via `instanceColor` | `grass.js: buildTuft` |
-| Aloe | shrub | rosette of tapered blade cards | new (`plants.js: buildAloeGeo`) |
+| Aloe | shrub | channelled leaves, dead-leaf skirt, orange flower spikes | `landmarks.js: buildAloe` |
 | Sour plum | shrub | stem + foliage-card dome | `rocks.js: buildShrub` |
 | Umbrella thorn | tree | flat crown, bark+leaf | `trees.js` acacia species (same geometry/material as the regular scatter's `acacia` — it's the same tree) |
 | Knobthorn | tree | wider, less-flat crown, bark+leaf | `trees.js: growCanopy/bakeBark/bakeLeafDisc`, new params; reuses `fever`'s bark and the broadleaf material |
 | Marula | tree | round dome crown, bark+leaf | `trees.js: growCanopy/bakeBark/bakeLeafDisc`, new params; reuses `baobab`'s bark and the broadleaf material |
-| Baobab | tree | fat lathe trunk, bark+leaf | `trees.js` baobab species (same geometry/material as the regular scatter's `baobab`) |
+| Baobab | tree | folded trunk, thick limbs, leaf tufts on the tips | `trees.js` baobab species (same geometry/material as the regular scatter's `baobab`) |
 
 Placement is deterministic per 16 m vegetation cell: instance count is `round(cover × maxPerCell)`
 (grass 8/cell/species, shrub 3/cell, tree 2/cell), with at least one instance whenever a cell's
@@ -505,8 +506,9 @@ longer break into dots. Draw calls are unchanged.
 
 * **Photo cards, 2026-12-23.** Cards are flat: straight down, grass and shrubs thin out. Alpha-tested grass
   costs fill rate instead of vertices; triangles fell by about a third but frame time was **not** measured on
-  a real GPU. Aloe, termite mounds and the baobab trunk shape are still procedural. The above-baseline plant
-  layer shows sour plum as a scanned Searsia, not the real species.
+  a real GPU. Termite mounds, baobabs and aloes are modelled in code (`landmarks.js`, 2026-12-24): scanned
+  clay and bark on the first two, vertex colours only on the aloe, which always flowers and has no far LOD
+  (784 triangles, cap 400). The above-baseline plant layer shows sour plum as a scanned Searsia, not the real species.
 
 * **Imposters have one silhouette per view → fixed per-tree (V1 §3, 2026-10-08).** The overview crowns shade as volumes and cast a shadow
   (a depth-material twin, see "Imposter shadows" below — verified at 14 h; the critic could not see it at

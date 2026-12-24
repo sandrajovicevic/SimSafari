@@ -30,6 +30,10 @@ export const presets = {
     camera: { target: [0, 0], distance: 15, pitch: 12, yaw: 210 }, tod: 16,
     description: 'Ground detail at 15 m: grass tufts, a thorn bush, a termite mound and a fallen log against dry-season grass',
   },
+  landmarks: {
+    camera: { target: [0, 0], distance: 27, pitch: 9, yaw: 215 }, tod: 16,
+    description: 'A baobab with two termite mounds and a group of flowering aloes at 10-25 m',
+  },
   night: {
     camera: { target: [120, 300], distance: 120, pitch: 12, yaw: 210 }, tod: 21.5,
     description: 'Moonlit savannah at 21:30: acacia silhouettes against the star field, grass reading as blue-grey texture',
@@ -165,6 +169,7 @@ export async function stage(ctx, presetName) {
   presets.close.camera.target = [plain[0] - 30, plain[1] - 25];
   presets.acacia.camera.target = [plain[0] + 40, plain[1] - 40];
   presets.plants.camera.target = [plain[0], plain[1] + 70];
+  presets.landmarks.camera.target = [plain[0] + 40, plain[1] - 40];
   presets.burnt.camera.target = [plain[0] + 20, plain[1] - 20];
   presets.unburnt.camera.target = presets.burnt.camera.target;
 
@@ -209,6 +214,19 @@ export async function stage(ctx, presetName) {
     props.place('log', cx - 2.0, cz - 6.5, { scale: 1.1, rotY: 0.6 });
     props.place('boulder', cx + 9.0, cz + 6.0, { scale: 1.1 });
     props.place('acacia', cx - 16, cz - 15, { scale: 1.0 });
+  }
+
+  if (presetName === 'landmarks') {
+    const [cx, cz] = presets.landmarks.camera.target;
+    props.clear({ x0: cx - 34, z0: cz - 34, x1: cx + 34, z1: cz + 34 });
+    props.place('baobab', cx + 6, cz + 12, { variant: 0, scale: 0.9, rotY: 0.4 });
+    props.place('termite', cx + 3, cz - 5, { scale: 1.15, variant: 0 });
+    props.place('termite', cx - 9, cz + 4, { scale: 0.9, variant: 1 });
+    // aloes are only drawn from world.vegetation cover: STAGING ONLY, see stageVegetationTestCover
+    const w = ctx.world, v = w.vegetation;
+    for (const [dx, dz] of [[-10, -10], [-16, -2], [2, -14]]) v.cover[PLANT_INDEX.aloe * v.res * v.res + w.vegCell(cx + dx, cz + dz)] = PLANTS[PLANT_INDEX.aloe].maxCover;
+    v.version++;
+    ctx.events.emit('vegetation:changed', { x0: cx - 30, z0: cz - 30, x1: cx + 30, z1: cz + 30 });
   }
 
   if (presetName === 'saltlick') {

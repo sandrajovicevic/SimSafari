@@ -12,7 +12,7 @@ kick up dust, and run synthesised engines through `audio`. Owns `world.vehicles`
   roof rack, spare wheel, tiered bench seats with individually coloured passengers), instanced where
   counts allow.
 * `models.js` — authored bodies (2026-12-23): vinish.dev 4x4s, minibus and pickup (CC BY 4.0), ~11k
-  triangles each, split into paint / trim / metal / glass, plus one shared wheel. Used for every kind when all
+  triangles each, split into paint / trim / metal / glass, plus one shared wheel and one shared seated guest. Used for every kind when all
   files load; otherwise the procedural bodies below are used for all of them.
 * `graph.js` — adapter over `roads`' node/edge graph; `fallback.js` supplies a loop when roads is
   missing (`graphBackend()` reports which one is live).
@@ -56,7 +56,7 @@ graphBackend() → 'roads' | 'fallback'
 | preset | tod | what it shows (from `showcase.js`, 2026-09-25) |
 |---|---|---|
 | `overview` | 16 | 6 vehicles (2 safari, ranger, 2 minibus, service) on a paved/gravel/dirt loop with a junction and two bridges — at 430 m a 4–5 m vehicle is a speck (see gaps) |
-| `close` | 16.5 | one **parked** open safari truck at ~11 m, 3/4 rear-side: tiered bench seats, 8 hatted passengers, canvas-tinted canopy, roof rails, spare wheel |
+| `close` | 16.5 | one **parked** open safari truck at ~11 m, 3/4 rear-side: three tiered rows with 8 hatted guests, grab rails, folding-style windscreen, spare wheel |
 | `sighting` | 17.5 | a tour truck stopped on the gravel road ~40 m from a **zebra** herd (needs `animals`; plain stop otherwise) |
 | `night` | 21.5 | the same parked truck as `close` at night: headlights lit with a warm pool on the asphalt ahead; a minibus and a ranger vehicle drive elsewhere on the loop (not in frame). The taillights read as two red lamps at the rear even from this side view — the lens geometry has wrap-around side wings and the emissive was raised (2.2 → ~6.2 at full night) after critic round 4; re-verified in `tools/shots/traffic-night-21_5-gpu.png` (2026-09-25) |
 
@@ -87,9 +87,10 @@ is back to its pre-P5 form (`docs/requests/p5.md` #5). Licks act on happiness an
 
 ## Known gaps (honest)
 
-* **The safari truck is now a closed 4x4** (no matching open game-viewer was available for free): of its 8
-  bookable seats only 5 people are drawn, behind tinted glass. The gaps below about hats, canopies and bench
-  seats describe the procedural fallback. Vehicles have no far LOD.
+* **Open game viewer, 2026-12-24.** The safari truck is the vinish.dev pickup cut open, with rows of 3, 3 and 2:
+  the driver and all 8 bookable seats are drawn. It has no canopy on purpose, because the game camera looks down.
+  Every guest is the same seated man; only shirt, hat and skin colours and a small turn differ. The gaps below
+  about canopies and bench seats describe the procedural fallback. Vehicles have no far LOD.
 
 * **`overview`'s default camera (430 m) makes vehicles nearly invisible** — verification was
   repeatedly misread as "nothing renders" before the `close` preset settled it. The preset's

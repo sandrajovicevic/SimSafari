@@ -8,7 +8,7 @@ const [SRC, OUT] = process.argv.slice(2);
 // name: [Poly Haven id, linear tint, desaturation 0..1, crop [x, y, w, h] in 1024 px or null, contrast]
 const JOBS = {
   'bark-acacia': ['bark_brown_02', [0.118, 0.092, 0.068], 0.9], 'bark-dead': ['bark_brown_02', [0.215, 0.190, 0.160], 0.95],
-  'bark-fever': ['fever_tree_bark', [0.235, 0.250, 0.085], 0], 'bark-baobab': ['bark_platanus', [0.255, 0.208, 0.168], 0.3],
+  'bark-fever': ['fever_tree_bark', [0.235, 0.250, 0.085], 0], 'bark-baobab': ['bark_bluegum', [0.250, 0.212, 0.180], 0.55], termite: ['excavated_soil_wall', [0.185, 0.080, 0.038], 0.35],
   thatch: ['thatch_roof_angled', [0.300, 0.235, 0.145], 0.5], timber: ['weathered_planks', [0.190, 0.115, 0.055], 0], pole: ['bark_brown_02', [0.165, 0.130, 0.095], 0.9],
   stone: ['old_stone_wall', [0.235, 0.205, 0.165], 0.3], plaster: ['plastered_wall_02', [0.480, 0.425, 0.340], 0], iron: ['corrugated_iron_02', [0.150, 0.155, 0.158], 0],
 };
