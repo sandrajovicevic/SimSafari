@@ -13,7 +13,7 @@ Shape the land, plant the food, release the herds, bring in the visitors, and ke
 
 [Quick start](#quick-start) · [How to play](#how-to-play) · [Controls](#controls) · [How it was built](#how-it-was-built) · [Known limitations](#known-limitations)
 
-![SimSafari gameplay](docs/images/hero.jpg)
+![A zebra herd grazing below the escarpment](docs/images/hero.jpg)
 
 </div>
 
@@ -63,8 +63,8 @@ lions, and every herd is limited by the land you give it.
 
 | | |
 |---|---|
-| ![Safari truck with guests](docs/images/truck.jpg)<br>*Guests on tour in an open safari truck* | ![Lodge](docs/images/lodge.jpg)<br>*The lodge area at dusk* |
-| ![Woodland](docs/images/woodland.jpg)<br>*Giraffes and elephants in the acacia woodland* | ![River](docs/images/river.jpg)<br>*The river wetland* |
+| ![Safari truck with guests](docs/images/truck.jpg)<br>*Guests on tour in an open safari truck* | ![Thatched lodge buildings beside the park road](docs/images/lodge.jpg)<br>*The lodge area in late afternoon* |
+| ![Elephants among acacias](docs/images/woodland.jpg)<br>*Elephants in the acacia woodland* | ![Fever trees along the river](docs/images/river.jpg)<br>*Fever trees along the river* |
 | ![Daily report](docs/images/ui-report.jpg)<br>*The daily report: money, visitors, animals* | ![Objectives](docs/images/ui-objectives.jpg)<br>*Tracking a mission* |
 
 ## Quick start
@@ -133,6 +133,9 @@ inspect it.
    with the wheel. Watch a truck set off from the gate.
 2. **Check your animals.** Click one to see how happy it is and what it needs, then click the ground inside a habitat to
    see that habitat's quality. The lowest score is where to start.
+
+   ![An elephant's wellbeing, needs and facts](docs/images/ui-elephant.jpg)
+
 3. **Feed them.** Press <kbd>6</kbd> and plant something the residents eat. Each plant card lists who it feeds, and a
    habitat's *Food* section shows who is short.
 4. **Add water.** Press <kbd>4</kbd> and place a *Water Pump & Trough* in any dry habitat. Lack of water is the usual
@@ -147,19 +150,16 @@ A game day lasts 8 minutes at normal speed, about 2 min 40 s at 3× and 48 secon
 ### How the park works
 
 ```mermaid
-flowchart LR
-  Rain --> Plants
-  Plants -->|food| Herbivores
-  Herbivores -->|prey| Predators
-  Water --> Quality[Habitat quality]
-  Plants --> Quality
-  Quality --> Happy[Animal happiness]
-  Happy --> Births
+flowchart TB
+  Rain([Rain]) --> Plants
+  You([You plant, build and add water]) --> Plants
+  You --> Quality
+  Plants -->|food| Herbivores -->|prey| Predators
+  Plants --> Quality[Habitat quality]
+  Quality --> Happy[Happy animals] --> Births
   Herbivores --> Sightings
   Predators --> Sightings
-  Sightings --> Satisfaction --> Reputation --> Visitors --> Money
-  Money --> You((You)) --> Plants
-  You --> Water
+  Sightings --> Satisfaction[Visitor satisfaction] --> Reputation --> Money[More visitors, more money]
 ```
 
 - **Habitat quality** depends on grass, trees, water, space, cover and how close the predators are. Each species wants a
@@ -323,6 +323,7 @@ The game is balanced and tested on seed 1. Other seeds work but may be harder or
 | Still slow | Check that your browser uses your graphics card: turn on hardware acceleration and update the driver |
 | `Port 5173 is already in use` | Another copy is running. Close it first; the port is fixed |
 | The ground looks blurry or plain | The Git LFS files are missing. Run `git lfs install`, then `git lfs pull` |
+| Cloning warns about "files that should have been pointers" | Harmless. Those files are stored directly in the repository |
 | No sound | Click once in the game. Browsers block sound until you do |
 
 ## How it was built
@@ -418,7 +419,7 @@ SimSafari/
 | `node src/modules/simulation/test.mjs` | Simulation tests (254) |
 | `node tools/guide-animals.test.mjs` | Field guide animal tests (124) |
 | `node tools/guide-ui.test.mjs` | Field guide and quiz tests (61) |
-| `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available |
+| `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available. Needs the dev server running |
 | `npm run shot -- --module terrain --preset overview` | Screenshot of one module. Needs the dev server running |
 
 The last two need a browser: run `npx playwright install chromium` once.
