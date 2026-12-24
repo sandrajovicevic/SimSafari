@@ -25,15 +25,29 @@ const ready = () => page.waitForFunction(() => window.__SIM__?.ready === true &&
 const open = () => page.goto(`${URL_BASE}/?quality=low&speed=0&tod=12&seed=1`, { waitUntil: 'domcontentloaded' });
 const tools = () => ev(() => {
   window.__m = (id) => window.__SIM__.app.registry.modules.get(id)?.def?.api;
-  /** Every saved value as text, with typed arrays, Maps and Sets spelled out. */
-  window.__dump = () => {
-    const spell = (k, v) => (v instanceof Map ? { map: [...v] } : v instanceof Set ? { set: [...v] } : ArrayBuffer.isView(v) ? { array: Array.from(v) } : v === Infinity ? 'Infinity' : v);
-    const c = window.__SIM__.app.saves.collect(), out = { nextId: c.nextId, time: c.time };
-    for (const id in c.modules) for (const k in c.modules[id]) out[id + '.' + k] = JSON.stringify(c.modules[id][k], spell);
-    return out;
-  };
   window.__days = (n) => { window.__m('simulation').runDays(n); return JSON.stringify(window.__m('simulation').getReports(n)); };
 });
+
+// Trucks and animals keep moving between any two frames, so both sides are caught exactly: the stored game itself, and
+// the loaded park at core:ready, before its first frame.
+await page.addInitScript(() => {
+  /** Every value of a game as text, with typed arrays, Maps and Sets spelled out. */
+  window.__spell = (c) => {
+    const one = (k, v) => (v instanceof Map ? { map: [...v] } : v instanceof Set ? { set: [...v] } : ArrayBuffer.isView(v) ? { array: Array.from(v) } : v === Infinity ? 'Infinity' : v);
+    const out = { nextId: c.nextId, time: c.time };
+    for (const id in c.modules) for (const k in c.modules[id]) out[id + '.' + k] = JSON.stringify(c.modules[id][k], one);
+    return out;
+  };
+  let sim;
+  Object.defineProperty(window, '__SIM__', { get: () => sim, set: (v) => { sim = v; sim.events.on('core:ready', () => { const c = sim.app.saves.collect(); window.__loaded = c && window.__spell(c); }); } });
+});
+const stored = (name) => ev(async (n) => {
+  const row = (await window.__SIM__.app.saves.list()).find((r) => r.name === n);
+  const db = await new Promise((ok) => { const q = indexedDB.open('simsafari'); q.onsuccess = () => ok(q.result); });
+  const data = await new Promise((ok) => { const q = db.transaction('data').objectStore('data').get(row.id); q.onsuccess = () => ok(q.result); });
+  db.close();
+  return window.__spell(data);
+}, name);
 
 await open(); await ready(); await tools();
 check('a browser without saves starts straight away', !(await page.locator('#start').count()));
@@ -54,6 +68,8 @@ await ev(() => {
   m('ui').setParkName('Test Ridge');
   const def = S.app.registry.modules.get('traffic').def, an = S.app.registry.modules.get('animals').def;
   w.time.paused = false; for (let i = 0; i < 900; i++) { def.update(0.05, i * 0.05); an.update(0.05, i * 0.05); } w.time.paused = true;
+  // a chase in progress is the one thing a save does not carry on: the animals look up and decide again
+  for (const a of w.animals.values()) if (['flee', 'chase', 'stalk'].includes(a.state)) m('animals').setState(a.id, 'idle');
   w.time.hour = 13.5; w.time.day = 4;
 });
 
@@ -63,7 +79,7 @@ await page.locator('.sv-new input').fill('Before the rains');
 await page.locator('.sv-new .btn').click();
 await page.locator('.sv-row b', { hasText: 'Before the rains' }).waitFor();
 await shot('panel');
-const before = await ev(() => window.__dump());
+const before = await stored('Before the rains');
 const onward = await ev(() => window.__days(10));
 await page.waitForFunction(async () => (await window.__SIM__.app.saves.list()).some((r) => r.id === 'auto'));
 check('the end of a day saves the park by itself', true);
@@ -71,9 +87,9 @@ check('the end of a day saves the park by itself', true);
 // ---- load it back
 await page.locator('.sv-row', { hasText: 'Before the rains' }).locator('.btn', { hasText: 'Load' }).click();
 await page.locator('.sv-ask .btn', { hasText: 'Load' }).click();
-await page.waitForFunction(() => !window.__dump); await ready(); await tools();
+await page.waitForFunction(() => !window.__days); await ready(); await tools();
 check('loading goes straight into the park', !(await page.locator('#start').count()));
-const after = await ev(() => window.__dump());
+const after = await ev(() => window.__loaded);
 const differ = Object.keys(before).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
 for (const k of differ) { const a = JSON.stringify(before[k]), b = JSON.stringify(after[k] ?? null); let i = 0; while (i < a.length && a[i] === b[i]) i++; console.log(`     ${k}: …${a.slice(Math.max(0, i - 60), i + 60)}\n     ${' '.repeat(k.length)}  …${b.slice(Math.max(0, i - 60), i + 60)}`); }
 check(`all ${Object.keys(before).length} parts of the park come back as saved`, differ.length === 0, differ.join(', '));
@@ -113,7 +129,7 @@ check('leaving the tab saves the park', true);
 await ev(() => { window.__SIM__.world.economy.cash = 98765; });
 await page.keyboard.press('Escape'); await page.keyboard.press('o');
 await page.locator('.settings .seg button', { hasText: 'Medium' }).click();
-await page.waitForFunction(() => !window.__dump); await ready();
+await page.waitForFunction(() => !window.__days); await ready();
 check('changing the graphics quality carries on with the same park', await ev(() => window.__SIM__.world.economy.cash === 98765 && window.__SIM__.params.quality === 'medium'));
 
 check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
