@@ -125,6 +125,20 @@ export default {
     ctx.events.on('animal:moved', () => { pendingSpeciesRefresh = true; });
   },
 
+  beforeSave() { flushTerrain(); },
+  save() { const g = ctx.world.grid; return { zone: g.zone, habitatId: g.habitatId, habitats: [...ctx.world.habitats.values()], nextHabitatId: Z.nextHabitatId }; },
+  /** Habitats come back as saved, not re-measured, so their quality does not jump on loading. */
+  restore(data) {
+    const w = ctx.world, g = w.grid;
+    g.zone.set(data.zone); g.habitatId.set(data.habitatId); g.version++;
+    w.habitats.clear();
+    for (const h of data.habitats) w.habitats.set(h.id, h);
+    Z.nextHabitatId = data.nextHabitatId;
+    terrainDirty = false;
+    rebuildFences(); markOverlayDirty(); markOverlayHeightsDirty();
+    for (const h of data.habitats) ctx.events.emit('habitat:changed', { id: h.id });
+  },
+
   update(dt, t) {
     if (terrainDirty && ++terrainQuiet >= TERRAIN_SETTLE_FRAMES) flushTerrain();
     updateOverlay(dt);

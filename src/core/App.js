@@ -10,14 +10,17 @@ import { Textures } from './Textures.js';
 import { Materials } from './Materials.js';
 import { Assets } from './Assets.js';
 import { parseParams } from './Showcase.js';
+import { Saves } from './Saves.js';
 import { hourToSunElevation, hourToSunAzimuth, wrapHour, clamp } from './Units.js';
 
 const SIM_TICKS_PER_HOUR = 10;
 
 export class App {
-  constructor(container) {
+  /** start: { info, data } of the saved game to load (core/Saves.js), or null for a new park. */
+  constructor(container, start = null) {
     this.container = container;
     this.params = parseParams();
+    if (start) { this.params.seed = start.data.seed; this.params.size = start.data.size; }
     this.log = new Log();
     this.events = new EventBus(this.log);
     this.world = new World({ seed: this.params.seed, size: this.params.size });
@@ -51,6 +54,7 @@ export class App {
     this.materials = new Materials();
     this.assets = new Assets(renderer, this.log);
     this.registry = new ModuleRegistry(this);
+    this.saves = new Saves(this, start);
 
     // Fallback lighting / ground so a lone module is visible without environment/terrain.
     this.fallback = new THREE.Group(); this.fallback.name = 'core-fallback';
@@ -113,7 +117,14 @@ export class App {
     } else if (!this.rig.setPreset(p.preset)) this.rig.setPreset('overview');
     this.rig.update(0);
 
+    if (this.saves.start) {
+      say('loading your park…');
+      const failed = this.saves.apply(this.saves.start.data);
+      this.saves.start.data = null; // several MB the game no longer needs
+      if (failed.length) this.events.emit('ui:notify', { level: 'error', title: 'Part of the park did not load', text: `Not restored: ${failed.join(', ')}. The saved game itself is unchanged.`, ttl: -1 });
+    }
     this.events.emit('core:ready', {});
+    this.saves.watch();
     this._afterReadyFrames = 3; // mark ready after a few rendered frames
     say('');
   }
@@ -225,6 +236,7 @@ export class App {
     this.rig.update(dt);
     this._updateInputGround();
     this.registry.update(dt, this.time);
+    this.saves.update();
   }
 
   _setReady() {

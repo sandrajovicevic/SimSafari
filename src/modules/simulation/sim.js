@@ -32,6 +32,9 @@ function match(pref, actual) { return clamp01(1 - Math.abs(pref - actual) * 1.25
 
 const MAX_LOAN = 500000;
 
+// Everything else on a Simulation is saved. These are links to other objects (saved separately) or caches.
+const NOT_SAVED = new Set(['world', 'hooks', 'rng', 'veg', 'mission', 'locusts', '_speciesCache', '_buildingCache', '_food', '_Pt']);
+
 /** Building type → catalogue entry (fallback table, keyword match). */
 function buildingKind(type) {
   const t = String(type || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -194,6 +197,33 @@ export class Simulation {
     else this.seedVegetation();
     this.veg.resetFire(); // a fresh game starts unburnt (burn/scorch/wet/cleared cleared; fireVersion bumps)
     if (this.initialPopulation) for (const [hid, m] of this.initialPopulation) for (const [s, n] of m) this.setPopulation(hid, s, n);
+  }
+
+  /** The whole simulation as plain data for a saved game (references to live objects: the caller clones). */
+  saveState() {
+    const w = this.world, fields = {};
+    for (const k of Object.keys(this)) if (!NOT_SAVED.has(k)) fields[k] = this[k];
+    return {
+      fields, rng: this.rng.getState(), veg: this.veg.saveState(), mission: this.mission.saveState(), locusts: this.locusts.saveState(),
+      economy: w.economy, visitors: w.visitors, saltLicks: w.saltLicks, swarms: w.locusts?.swarms ?? [],
+    };
+  }
+
+  /** Continue from saveState(): the next days run exactly as they would have without the interruption. */
+  restoreState(s) {
+    const w = this.world;
+    Object.assign(this, s.fields);
+    this.rng.setState(s.rng);
+    this.veg.restoreState(s.veg); this._food.clear();
+    this.mission.restoreState(s.mission); this.locusts.restoreState(s.locusts);
+    if (w.economy) Object.assign(w.economy, s.economy);
+    if (w.visitors) Object.assign(w.visitors, s.visitors);
+    if (w.saltLicks) { w.saltLicks.clear(); for (const [id, l] of s.saltLicks) w.saltLicks.set(id, l); }
+    if (w.locusts) { w.locusts.swarms = s.swarms; w.locusts.version++; }
+    this._emit('vegetation:changed', this.veg.wholeRect());
+    this._emit('fire:changed', { version: this.veg.fireVersion, stats: this.veg.fireStats() });
+    this._emit('locusts:changed', { version: w.locusts?.version ?? 0 });
+    this._emit('saltlick:changed', {});
   }
 
   /** Snapshot the current population/cash as the "start" state used by reset(). */

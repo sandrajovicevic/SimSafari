@@ -25,6 +25,8 @@ src/
   core/                    SHARED — integrator only
     App.js                 renderer, scene, camera, loop, window.__SIM__
     World.js               shared world data model (§3)
+    Saves.js               saved games: collect, IndexedDB, restore, autosave (§2)
+    StartScreen.js         continue / new park, shown before loading when a save exists
     ModuleRegistry.js      discovery, dependency order, failure isolation (§5)
     EventBus.js            typed-by-convention pub/sub (§4)
     Rng.js                 seeded RNG (sfc32) with named forks
@@ -87,6 +89,10 @@ export default {
   // Called at fixed simulation rate (10 Hz game time). simDt in game-hours.
   tick(simDt) {},
 
+  // Saved games (optional). save() returns this module's state as plain data (Maps, Sets and typed arrays are
+  // fine; core clones it). restore(data) applies it to a freshly initialised module, before core:ready.
+  beforeSave() {}, canSave() { return true; }, save() { return {}; }, restore(data) {},
+
   // Tear everything down (used by showcase switching and by hot reload).
   dispose() {},
 
@@ -121,6 +127,10 @@ export default {
 
 Rules:
 
+* **State a player can change must be in `save()`.** A load reloads the page and calls `restore()` in the order given in
+  `core/Saves.js` (ground → roads → buildings → props → zones → animals → simulation → traffic …), so a module may read
+  what comes before it. Include counters, timers and `rng.getState()`: `node tools/save-path.mjs` requires the days after
+  loading to equal the uninterrupted game. A change that old saves cannot be read with needs a new `FORMAT` there.
 * `init()` **must not throw**. Anything that can fail (shader compile, big allocation) is wrapped
   and reported via `ctx.log.error(err)`. The registry also wraps it — see §5 — but a module that
   throws is a failed module and scores 0.

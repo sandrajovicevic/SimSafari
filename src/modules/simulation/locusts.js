@@ -27,6 +27,9 @@ export class LocustSwarms {
     this.eatenCoverToday = 0;
   }
 
+  saveState() { const { sim, rng, ...rest } = this; return { ...rest, rng: rng.getState() }; }
+  restoreState({ rng, ...rest }) { Object.assign(this, rest); this.rng.setState(rng); }
+
   /** Reset for sim.reset(): no swarms, fresh outbreak memory (the rng stream restarts too — the
    * forked seed makes the outbreak schedule deterministic per game). */
   reset() {

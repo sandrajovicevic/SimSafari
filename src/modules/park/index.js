@@ -96,13 +96,12 @@ export default {
     ctx.scene.add(group);
 
     if (!ctx.isShowcase) {
-      // Full game (no ?module=). There is no save/load system anywhere in this project (checked:
-      // no localStorage/save API in src/), so "no save exists" is unconditionally true today — the
-      // demo is always the default start. Wait for core:ready: park is last in topological order
+      // Full game (no ?module=): build the demo park, unless core has just restored a saved one. Wait for core:ready: park is last in topological order
       // (every dependency above is optional, so the registry initialises them all first), but the
       // event is the documented, explicit hook per docs/specs/park.md rather than relying on
       // initialisation order alone.
       ctx.events.once('core:ready', () => {
+        if (built) return;   // restore() below ran: a saved game
         api.loadDemo().catch((err) => ctx.log.error('[park] loadDemo on core:ready failed', err));
       });
       // Wave P2: a building the fire consumed is marked burnt (stops contributing) and rebuilt
@@ -115,6 +114,10 @@ export default {
       });
     }
   },
+
+  canSave: () => built,
+  save: () => ({ rebuilds: rebuilds.map((r) => ({ ...r })) }),
+  restore(data) { rebuilds.length = 0; rebuilds.push(...data.rebuilds); built = true; },
 
   update() {},
   tick() {

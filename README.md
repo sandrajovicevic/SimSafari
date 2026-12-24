@@ -25,8 +25,8 @@ lions, and every herd is limited by the land you give it.
 > This is an unofficial fan project. It is not affiliated with or endorsed by Electronic Arts or Maxis, and it
 > contains no code, art, sound or text from the original game.
 
-> [!IMPORTANT]
-> **There is no save feature yet.** Closing or reloading the tab starts a new park.
+> [!TIP]
+> **Your park saves itself** at the end of each game day and when you leave the tab. Press <kbd>L</kbd> for named saves.
 
 ## Contents
 
@@ -312,7 +312,16 @@ Select a building and press *Demolish* to get half its price back.
 | Daily report | <kbd>J</kbd> | Camp and advisors | <kbd>C</kbd> |
 | Field guide | <kbd>B</kbd> | Show or hide minimap | <kbd>M</kbd> |
 | Park management | <kbd>P</kbd> | Hide the interface | <kbd>H</kbd> |
-| Close or cancel | <kbd>Esc</kbd> | | |
+| Save and load | <kbd>L</kbd> | Close or cancel | <kbd>Esc</kbd> |
+
+### Saving
+
+When a saved park exists, the game opens with a start screen: continue, pick another save, or start a new park. The
+game keeps one autosave for this park and one for the park you played before it. Named saves (<kbd>L</kbd>) stay until
+you delete them.
+
+Saves live in your browser, on this computer and at this address. Clearing the browser's site data deletes them, and
+there is no export to a file.
 
 ### Building
 
@@ -446,10 +455,11 @@ SimSafari/
 | `npm run dev` | Development server with live reload |
 | `npm run build` | Production build in `dist/` |
 | `npm run lint` | Project rules, such as no unseeded randomness and no cross-module imports |
-| `node src/modules/simulation/test.mjs` | Simulation tests (264) |
+| `node src/modules/simulation/test.mjs` | Simulation tests (269) |
 | `node tools/guide-animals.test.mjs` | Field guide animal tests (124) |
 | `node tools/guide-ui.test.mjs` | Field guide and quiz tests (61) |
 | `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available. Needs the dev server running |
+| `node tools/save-path.mjs` | Saves, loads and continues the real game, and checks that nothing is lost. Needs the dev server running |
 | `node tools/player-path.mjs` | Plays the real game with mouse and keyboard and checks the results. Needs the dev server running |
 | `npm run shot -- --module terrain --preset overview` | Screenshot of one module. Needs the dev server running |
 
@@ -462,7 +472,7 @@ Lint, build and the simulation tests run on every pull request.
 
 ## Known limitations
 
-- **No saving.** Every reload starts over.
+- **Saves stay in one browser.** They cannot be exported or moved to another computer.
 - **Desktop only.** There is no touch or small-screen layout.
 - **Frame rate hasn't been measured across graphics cards.** Reports are very welcome.
 - **Visual rough edges.** Cliff tops are jagged, and all truck guests share one body model.

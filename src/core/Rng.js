@@ -39,6 +39,10 @@ export class Rng {
     return t >>> 0;
   }
 
+  /** The generator's position, for saved games: setState(getState()) continues the same sequence. */
+  getState() { return [this.seed, this._a, this._b, this._c, this._d]; }
+  setState(s) { [this.seed, this._a, this._b, this._c, this._d] = s; return this; }
+
   /** [0, 1) */
   float() { return this.next() / 4294967296; }
   /** [a, b) */

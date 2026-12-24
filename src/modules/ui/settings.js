@@ -6,7 +6,7 @@ export const SHORTCUTS = [
   ['Pan camera', 'W A S D'], ['Rotate', 'Q / E'], ['Tilt', 'R / F'], ['Zoom', 'Wheel / + −'],
   ['Pause / resume', 'Space'], ['Slower / faster', ', / .'], ['Toolbar category', '1 – 9'], ['Cancel / close', 'Esc'],
   ['Park management', 'P'], ['Camp & advisors', 'C'], ['Objectives', 'G'], ['Field guide', 'B'], ['Undo / redo', 'Ctrl Z / Ctrl Y'],
-  ['Daily report', 'J'], ['Settings', 'O'], ['Toggle minimap', 'M'], ['Hide interface', 'H'],
+  ['Daily report', 'J'], ['Save and load', 'L'], ['Settings', 'O'], ['Toggle minimap', 'M'], ['Hide interface', 'H'],
 ];
 
 // CC-BY attributions shown in-game (ARCHITECTURE §8). Static list kept in sync by hand with the
@@ -45,7 +45,7 @@ export function createSettings(root, s) {
       el('div.modal-h', null, el('span.ico', null, icon('gear')), el('span.t', null, el('b', { text: 'Settings' }), el('i', { text: 'Graphics, audio and interface' })),
         el('button.btn.icon.ghost', { 'data-tip': 'Close', 'data-key': 'Esc', onclick: hide }, icon('close'))),
       el('div.modal-b', null,
-        row('Graphics quality', 'Reloads the page with ?quality=', seg([{ v: 'low', n: 'Low', tip: 'No shadows, fewer props' }, { v: 'medium', n: 'Medium' }, { v: 'high', n: 'High', tip: 'Cascaded shadows, full density' }], quality, (v) => reloadWithQuality(v))),
+        row('Graphics quality', 'Saves the park and reloads the page', seg([{ v: 'low', n: 'Low', tip: 'No shadows, fewer props' }, { v: 'medium', n: 'Medium' }, { v: 'high', n: 'High', tip: 'Cascaded shadows, full density' }], quality, (v) => reloadWithQuality(v))),
         row('Master volume', audio ? 'Ambience, animals, vehicles and interface' : 'Audio module not loaded', el('span.slider', null, icon('wind'), vol, volV)),
         row('Show frame rate', 'Overlay with fps, frame time and draw calls', el('label.checkbox', null, fps, 'Enabled')),
         row('Daily report', 'Open the report automatically at the start of each day', el('label.checkbox', null, auto, 'Auto-open')),
@@ -63,7 +63,7 @@ export function createSettings(root, s) {
     try {
       const u = new URL(window.location.href);
       u.searchParams.set('quality', v);
-      window.location.href = u.toString();
+      s.ctx.app.saves.continueAt(u.toString());
     } catch {}
   }
 

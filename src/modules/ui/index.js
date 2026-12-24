@@ -15,12 +15,13 @@ import { createManage } from './manage.js';
 import { setPriceSource } from './species.js';
 import { createMinimap } from './minimap.js';
 import { createSettings } from './settings.js';
+import { createSaves } from './saves.js';
 import { createGuide } from './guide.js';
 import { icon } from './icons.js';
 
 const BASE_SPEED = 0.05;            // game-hours per real second at 1× (a game day ≈ 8 min)
 const SPEED_STEPS = [1, 3, 10];
-const MODALS = ['report', 'settings', 'objectives', 'camp', 'manage', 'guide'];   // one open at a time
+const MODALS = ['report', 'settings', 'objectives', 'camp', 'manage', 'saves', 'guide'];   // one open at a time
 
 let ctx = null, root = null, styleEl = null, parts = null, s = null, keyHandler = null;
 let acc05 = 0, acc02 = 0, lastSelKey = '', lastErrT = -10;
@@ -30,7 +31,7 @@ const handle = { get parts() { return parts; }, get state() { return s; }, api: 
 const api = {
   /** Toast: level 'info'|'warn'|'error'|'good'; opts {title, sub, x, z, ttl(seconds, -1 sticky)}. */
   notify(level, text, opts) { if (parts) parts.notifications.push(level, text, opts); },
-  /** 'report' | 'settings' | 'objectives' | 'camp' | 'manage' | 'guide' | 'selection' | a toolbar category id ('terrain','roads','zones','buildings','animals','view'). */
+  /** 'report' | 'settings' | 'objectives' | 'camp' | 'manage' | 'saves' | 'guide' | 'selection' | a toolbar category id ('terrain','roads','zones','buildings','animals','view'). */
   openPanel(name, opts) {
     if (!parts) return false;
     if (MODALS.includes(name)) {
@@ -112,6 +113,7 @@ function onKey(e) {
     case 'KeyG': parts.objectives.isOpen() ? parts.objectives.hide() : api.openPanel('objectives'); break;
     case 'KeyC': parts.camp.isOpen() ? parts.camp.hide() : api.openPanel('camp'); break;
     case 'KeyP': parts.manage.isOpen() ? parts.manage.hide() : api.openPanel('manage'); break;
+    case 'KeyL': parts.saves.isOpen() ? parts.saves.hide() : api.openPanel('saves'); break;
     case 'KeyB': parts.guide.isOpen() ? parts.guide.hide() : api.openPanel('guide'); break;
     case 'KeyM': parts.minimap.el.hidden = !parts.minimap.el.hidden; break;
     case 'KeyH': api.setVisible(!api.isVisible()); break;
@@ -161,11 +163,12 @@ export default {
       const manage = createManage(root, s);
       const minimap = createMinimap(root, s);
       const settings = createSettings(root, s);
+      const saves = createSaves(root, s);
       const guide = createGuide(root, s);
       const fps = el('div.fps.panel.mono', { hidden: true }, el('b', { text: '— fps' }), ' · ', el('span', { text: '— ms' }), ' · ', el('span', { text: '— draws' }));
       root.appendChild(fps);
       root.appendChild(tooltip.el); // keep the tooltip on top
-      parts = { tooltip, notifications, topbar, toolbar, sidepanel, report, objectives, camp, manage, minimap, settings, guide, fps };
+      parts = { tooltip, notifications, topbar, toolbar, sidepanel, report, objectives, camp, manage, minimap, settings, saves, guide, fps };
       globalThis.__SIMSAFARI_UI__ = handle;
 
       // speed: reflect whatever core/showcase set
@@ -219,6 +222,14 @@ export default {
       ctx.log.error('ui init failed', err);
       try { this.dispose(); } catch {}
     }
+  },
+
+  save: () => (s ? { parkName: s.parkName, reputation: s.reputation, popHistory: s.popHistory, lastReport: s.lastReport, speedMult: s.speedMult, autoReport: s.settings.autoReport } : null),
+  restore(data) {
+    if (!parts || !data) return;
+    const { autoReport, ...rest } = data;
+    Object.assign(s, rest); s.settings.autoReport = autoReport;
+    api.refresh();
   },
 
   update(dt, t) {

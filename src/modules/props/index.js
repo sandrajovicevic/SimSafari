@@ -1277,6 +1277,29 @@ export default {
     markVegetation(-S.world.half, -S.world.half, S.world.half, S.world.half);
   },
 
+  save: () => ({
+    items: [...S.items.values()].map(({ id, kind, vi, x, z, y, scale, rotY, tiltX, tiltZ, mirror }) => ({ id, kind, vi, x, z, y, scale, rotY, tiltX, tiltZ, mirror })),
+    nextId: S.nextId, rng: S.rng.getState(), graze: S.graze, grazed: S.grazed,
+  }),
+  restore(data) {
+    S.items.clear(); S.byKind.clear();
+    for (const it of data.items) {
+      const sp = S.species.get(it.kind);
+      if (!sp) continue;
+      const item = { ...it, vi: Math.min(it.vi, sp.variants.length - 1), vc: S.world.vegCell(it.x, it.z), slot: KIND_SLOT[it.kind] ?? -1, u: hashU(it.x, it.z), hidden: false };
+      S.items.set(item.id, item); kindList(item.kind).push(item);
+    }
+    S.stats.trees = 0; S.stats.props = 0;
+    for (const it of S.items.values()) (TREE_KINDS.includes(it.kind) ? S.stats.trees++ : S.stats.props++);
+    S.nextId = data.nextId; S.rng.setState(data.rng);
+    S.graze.set(data.graze); S.grazed.clear(); for (const i of data.grazed) S.grazed.add(i);
+    S.scattered = true;
+    rebuildCover(); ensureGroups(); S.dirty = true;
+    const h = S.world.half, all = { x0: -h, z0: -h, x1: h, z1: h };
+    S.grass?.invalidate(all.x0, all.z0, all.x1, all.z1); // hidden trees follow from simulation's vegetation:changed
+    S.ctx.events.emit('props:changed', all);
+  },
+
   update(dt, t) {
     // Wave P2: push the simulation's scorch grid into the shared props scorch texture (crown char)
     const veg = S.world?.vegetation;

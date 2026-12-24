@@ -330,7 +330,7 @@ function spawn(species, x, z, count = 1, opts = {}) {
     const variant = variantFor(spec, sex);
     const pool = getPool(spec, variant);
     const slot = pool.alloc();
-    const id = world.nextId('an');
+    const id = opts.id ?? world.nextId('an');
     const a = {
       id, species, variant, sex, x: px, z: pz, y: world.getHeight(px, pz), heading: baseHeading + rng.range(-0.35, 0.35), speed: 0,
       state: 'idle', herd: herd.id, needs: { food: rng.range(0.5, 0.95), water: rng.range(0.45, 0.95), rest: rng.range(0.5, 1), safety: 1, social: 0.7 },
@@ -401,6 +401,31 @@ function removeNow(id, reason = 'removed') {
 function remove(id, reason) {
   if (S.inStep) { S.toRemove.push([id, reason]); return true; }
   return removeNow(id, reason);
+}
+
+// Of an animal, plain values and its needs are saved; model, pose and references to other animals are rebuilt.
+// The ear-flick times count from when the page opened, so they start afresh.
+const NOT_SAVED = new Set(['_slot', '_posed', '_nextFlick', '_earFlickL', '_earFlickR']);
+function saveAnimal(a) {
+  const out = { needs: { ...a.needs } };
+  for (const k in a) if (!NOT_SAVED.has(k) && (a[k] === null || typeof a[k] !== 'object') && typeof a[k] !== 'function') out[k] = a[k];
+  return out;
+}
+
+function restoreAll(data) {
+  api.clear();
+  S.water.push(...data.water);
+  for (const h of data.herds) S.herds.set(h.id, { ...h, members: [] });
+  for (const d of data.animals) {
+    if (!spawn(d.species, d.x, d.z, 1, { id: d.id, sex: d.sex, herd: d.herd }).length) continue;
+    const a = S.byId.get(d.id);
+    Object.assign(a, d, { _posed: false, _prey: null, _fleeFrom: null });
+    // whom it was chasing or fleeing is not saved: it looks up, and decides again
+    if (d.state === 'flee' || d.state === 'chase' || d.state === 'stalk') { a._hasTarget = false; beh.setState(a, 'alert', 2); }
+  }
+  for (const h of [...S.herds.values()]) if (!h.members.length) S.herds.delete(h.id);
+  S.nextHerd = data.nextHerd;
+  S.rng.setState(data.rng);
 }
 
 const api = {
@@ -481,6 +506,9 @@ export default {
     try { await loadModels(); } catch (err) { ctx.log.warn('authored models unavailable', err); }
     ctx.log.info(`animals ready: ${SPECIES_IDS.length} species, ${models.size} authored`);
   },
+
+  save: () => ({ animals: S.animals.map(saveAnimal), herds: [...S.herds.values()].map((h) => ({ ...h, members: null })), nextHerd: S.nextHerd, water: S.water, rng: S.rng.getState() }),
+  restore: restoreAll,
 
   update(dt, t) {
     if (!S) return;

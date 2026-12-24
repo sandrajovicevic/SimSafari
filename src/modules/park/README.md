@@ -103,9 +103,8 @@ completes they start that mission via `simulation.startMission(id)` and toast it
 
 `index.js`'s `init()` checks `!ctx.isShowcase` (true exactly when there is no `?module=` — i.e. the
 full game) and, if so, registers a **one-shot** `core:ready` listener that calls `api.loadDemo()`.
-There is no save/load system anywhere in this project (checked: no `localStorage`, no save API in
-`src/`), so "no save exists" is unconditionally true today and the demo always becomes the default
-start. `park` lists every module it composes as `optional`, which puts it last in the registry's
+When core has just loaded a saved game (`src/core/Saves.js`), `restore()` has already run and the listener does
+nothing; the demo is the start of every new park. `park` lists every module it composes as `optional`, which puts it last in the registry's
 topological init order — every other module is already initialised by the time `park.init()` itself
 runs — but `core:ready` is still the documented, explicit hook per `docs/specs/park.md`, rather than
 relying on init order alone.
