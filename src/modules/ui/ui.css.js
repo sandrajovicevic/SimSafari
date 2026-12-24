@@ -247,8 +247,10 @@ export const CSS = `
 .sf .fact .v { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sf .fact .col { display: flex; flex-direction: column; min-width: 0; }
 .sf .desc { font-size: 12px; color: var(--muted); line-height: 1.45; }
-.sf .actions { display: flex; gap: 6px; padding-top: 10px; }
+.sf .actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; }
 .sf .actions .btn { flex: 1; justify-content: center; }
+/* four buttons (an animal's panel) do not fit on one line: two by two */
+.sf .actions .btn:first-child:nth-last-child(4), .sf .actions .btn:first-child:nth-last-child(4) ~ .btn { flex-basis: 40%; }
 .sf .kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12.5px; }
 .sf .kv b { font-weight: 600; }
 .sf .kv + .kv { border-top: 1px solid rgba(255,255,255,0.04); }

@@ -77,6 +77,7 @@ work. Most of it was done with Claude Code, and some with Z Code.
 - **Things go wrong.** Droughts, wildfires, disease, locusts, poachers and bad press, with tools to fight back.
 - **Four missions** with one to three stars, or open-ended free play.
 - **Three advisors.** An ecologist, a treasurer and a village liaison tell you what they see in your park.
+- **Your park saves itself.** Keep as many named saves as you like, and carry on from the start screen.
 - **Field guide and quiz** covering every animal and plant in the game.
 - **Day and night**, weather, wet and dry seasons, and sound generated entirely in code.
 
@@ -96,7 +97,7 @@ There is no hosted version yet, so you run the game on your own computer. It tak
 
 - [Node.js](https://nodejs.org/) 20.19 or later in the 20.x line, or 22.12 or later
 - [Git](https://git-scm.com/) with [Git LFS](https://git-lfs.com/) (used for some ground textures)
-- A current desktop browser with WebGL 2 (Chrome, Edge, Firefox or Safari) and a graphics card. A screen at least
+- A current desktop browser with WebGL 2 and a graphics card. A screen at least
   1280 pixels wide.
 
 **Install and run**
@@ -323,6 +324,10 @@ you delete them.
 Saves live in your browser, on this computer and at this address. Clearing the browser's site data deletes them, and
 there is no export to a file.
 
+| | |
+|---|---|
+| ![The save and load panel](docs/images/ui-saves.jpg)<br>*Press <kbd>L</kbd> to save, load, replace or delete* | ![The start screen](docs/images/ui-start.jpg)<br>*The start screen when a saved park exists* |
+
 ### Building
 
 | Key | Toolbar | How to use it |
@@ -473,6 +478,7 @@ Lint, build and the simulation tests run on every pull request.
 ## Known limitations
 
 - **Saves stay in one browser.** They cannot be exported or moved to another computer.
+- **Only tested in Chromium** (the engine of Chrome and Edge). Firefox and Safari are untested; reports are welcome.
 - **Desktop only.** There is no touch or small-screen layout.
 - **Frame rate hasn't been measured across graphics cards.** Reports are very welcome.
 - **Visual rough edges.** Cliff tops are jagged, and all truck guests share one body model.
