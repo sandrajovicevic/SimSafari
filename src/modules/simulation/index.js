@@ -63,6 +63,8 @@ export function makeHooks(c) {
     notify: (level, text) => c.events.emit('ui:notify', { level, text }),
     emit: (name, payload) => c.events.emit(name, payload),
     setSpeed: (n) => c.app?.setSpeed?.(n),
+    // a showcase stages its own sky, and ?weather= pins it
+    setWeather: (w) => { if (!c.isShowcase && !c.params?.weather) c.modules.get('environment')?.setWeather?.(w); },
     hasModule: (id) => c.modules.has(id),
     log: (t) => c.log.warn(t),
   };

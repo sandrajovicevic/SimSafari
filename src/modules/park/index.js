@@ -1,7 +1,7 @@
 // park — DEMO (wave 3): the complete playable demo park. Composes every other module through its
 // public API into a running game state — generated terrain, an entrance gate + lodge complex, a
 // gravel loop road with two dirt spurs, four fenced habitats, hides + a viewing tower, biome props,
-// four safari vehicles on tour, the economy/simulation running at speed 1, ui + audio alive — and
+// four safari vehicles on tour, the economy/simulation running at normal speed, ui + audio alive — and
 // registers itself as the default full-game start. See README.md for the full story, the measured
 // gameplay-loop numbers and an honest gap list.
 import * as THREE from 'three';

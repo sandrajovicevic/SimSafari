@@ -832,7 +832,7 @@ async function scenarioMissionReplay(browser) {
     'balanced-range': [{ day: 1, buy: ['cheetah', 1, 'lion'] }, { day: 1, buy: ['rhino', 2] }, { day: 1, buy: ['giraffe', 3] }, { day: 1, plant: ['sour_plum', 0, -300, 135, 0.45] }, { day: 1, plant: ['knobthorn', 250, 300, 200, 0.3] }, { day: 1, plant: ['marula', -300, 250, 205, 0.25] }],
     // recalibrated for the P4 economy (idle nets $1.19M/yr now): trim the redundant ranger AND
     // push the room rates the market still pays — lodge 92%-occupied at $180 takes $240, the
-    // always-full tents take $80. Measured: idle $1,192,829 < $1.3M < trim+rates $1,524,060
+    // always-full tents take $80. Measured with real seasons (2026-12-25): idle $631k < $900k, trim+rates wins on day 265
     'in-the-black': [{ day: 1, price: 15 }, { day: 1, fire: ['ranger', 1] }, { day: 1, rate: ['lodge', 240] }, { day: 1, rate: ['tent', 80] }],
     // policy 'defend': weekly water drops on every building AND, each morning, a water ring over every
     // burning cluster (+1 cell) so it cannot spread. Measured (full game, seed 1): buildings-only drops

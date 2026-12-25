@@ -289,8 +289,6 @@ reads within 32/255 of the direct path at night vs a 258/255 wash before; draws 
   would re-charge overlapping cells); the overlay is draped at 8 m vertex spacing and can clip into steep
   slopes; on the untouched map the forage overlay is mostly uniform straw (the seeded savannah is uniform) —
   it becomes informative after grazing, drought or planting.
-* **ui's other View overlays (Habitat quality, Happiness heat, Road usage) have no renderer**: nothing listens
-  to `ui:overlay` except the vegetation sheet here. Found 2026-09-26; not fixed.
 
 - **Terrain drags are still over the 1.5 ms guide**, but no longer pathological. Every held frame calls
   `terrain.raise()`, which runs terrain's `afterEdit()`. Profiled 2026-09-25 (CPU profile of a held

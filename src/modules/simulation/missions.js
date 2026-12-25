@@ -64,9 +64,11 @@ export const MISSIONS = Object.freeze([
     // $791,777 to $1,192,829 (the old target became idle-winnable, crossing on day 234). Winning
     // levers now: trim the redundant ranger (+$130/day) and push the room rates the market still
     // pays (lodge $240, tent $80 → $1,524,060). See the simulation README "Wave P4".
-    goal: Object.freeze({ type: 'cash', amount: 1300000 }),
+    // 1.3M → 900k with real seasons (2026-12-25): the wet season only breaks even. Idle ends the year at $714k,
+    // the same levers at $1.01M.
+    goal: Object.freeze({ type: 'cash', amount: 900000 }),
     deadlineDays: 365,
-    stars: Object.freeze([1300000, 0.25, 0.5]),
+    stars: Object.freeze([900000, 0.25, 0.5]),
   },
   {
     id: 'fire-season',
