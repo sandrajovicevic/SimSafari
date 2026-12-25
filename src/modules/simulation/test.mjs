@@ -511,10 +511,11 @@ console.log('\nWave P2 — fire');
   assert(stats.burntHa > 0.5, `fire: the contained burn still has real extent (${stats.burntHa} ha)`);
   // a LATER natural fire gets its own budget: the stamina used to be a single running minimum, so after
   // the first contained fire every later fire started contained and never spread past its ignition disc
-  const burntBefore = stats.burntHa;
+  // (burntOutTotal only counts up; burntHa also falls as old burns recover)
+  const burntBefore = veg.burntOutTotal;
   const lit2 = veg.ignite(-300, 300, 24, VEG.fire.stamina);
   sim.runDays(8);
-  const grew = veg.fireStats().burntHa - burntBefore;
+  const grew = (veg.burntOutTotal - burntBefore) * veg.cellHa;
   assert(lit2.cells > 0 && grew > lit2.ha * 1.5, `fire: a second natural fire spreads beyond its ignition (${lit2.ha} ha lit -> +${grew.toFixed(2)} ha burnt)`);
 
   // an UNCONTAINED fire (scripted disaster, or a player who ignores it) keeps growing until fuel
@@ -774,7 +775,7 @@ console.log('\nWave P3 — biodiversity + missions');
       c.sim.startMission('in-the-black');
       const eco = c.world.economy, cs = c.sim.getMissionState();
       const net = Math.round(eco.cash) - Math.round(eco.loans || 0);
-      const target = c.sim.listMissions().find((m) => m.id === 'in-the-black').goal.amount; // recalibrated by P4 (800k -> 1.3M)
+      const target = c.sim.listMissions().find((m) => m.id === 'in-the-black').goal.amount; // recalibrated for the seasons (1.3M -> 900k)
       assert(cs.detail.net === net && Math.abs(cs.progress - Math.min(1, Math.max(0, net) / target)) < 1e-3,
         `missions: a fresh cash mission shows the live net of loans (${cs.detail.net}, progress ${cs.progress})`);
       const p = makeSim(39);
@@ -1236,6 +1237,28 @@ console.log('\nmanagement and buildings');
   const hid = [...g.sim.pop.keys()].find((k) => (g.sim.pop.get(k).get('zebra')?.n || 0) > 0), z0 = g.sim.count('zebra');
   g.sim.recordSale('zebra', hid);
   assert(g.sim.pop.get(hid).get('zebra').left === 0 && g.sim.count('zebra') === z0 - 1, 'recordSale: one fewer zebra, not reported as run away');
+}
+
+// ---------------------------------------------------------------- seasons and weather
+{ // the game installs environment, which shows the weather the simulation decides
+  const shown = [];
+  const live = (seed) => makeSim(seed, { biome: true }, { hasModule: (id) => id === 'environment', setWeather: (w) => shown.push(w) });
+  const s = live(3); s.sim.runDays(185);
+  const seasons = s.sim.reports.map((r) => r.season), wetDays = shown.slice(89, 179), dryDays = shown.slice(0, 89);
+  assert(shown.length === 185 && seasons.at(-1) === 'dry' && seasons.includes('wet'), 'seasons turn in a game with environment: dry, wet after 90 days, dry again');
+  assert(dryDays.every((w) => w.season === 'dry') && wetDays.every((w) => w.season === 'wet'), 'environment is told the season and weather of every new day');
+  const rainy = (d) => d.filter((w) => w.rain > 0).length / d.length;
+  assert(rainy(wetDays) > 0.25 && rainy(dryDays) < 0.15, `it rains often in the wet season (${(rainy(wetDays) * 100).toFixed(0)} % of days) and rarely in the dry (${(rainy(dryDays) * 100).toFixed(0)} %)`);
+  assert(s.notes.some((n) => /wet season has begun/.test(n)) && s.notes.some((n) => /dry season has begun/.test(n)), 'the player is told when the season changes');
+  let swarms = 0, strikes = 0;
+  for (let seed = 1; seed <= 24; seed++) {
+    const g = live(seed);
+    g.sim.runDays(112);
+    if (g.events.some((e) => e.n === 'sim:event' && e.p.type === 'locusts')) swarms++;
+    if (g.sim.firesIgnited) strikes++;
+  }
+  assert(swarms >= 2 && swarms <= 13, `locusts follow the first rains in some parks (${swarms} of 24, 26 % expected)`);
+  assert(strikes >= 2 && strikes <= 15, `lightning starts a fire in some dry seasons (${strikes} of 24, 30 % expected)`);
 }
 
 // ---------------------------------------------------------------- saved games

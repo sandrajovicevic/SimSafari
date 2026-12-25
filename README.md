@@ -192,6 +192,8 @@ flowchart TB
 - **Predators need prey in the same habitat.** Lions eat zebra, wildebeest, buffalo, impala and warthog. Cheetahs eat
   impala, warthog and ostrich.
 - **Visitors pay** for tickets, rooms and shops. Variety and close sightings keep them satisfied.
+- **Seasons turn every 90 days**, starting dry. The dry season brings visitors, droughts and lightning fires. The wet
+  season brings rain and fresh growth, but fewer visitors, so save for it. Locusts may follow the first rains.
 - **Staff keep it running.** Too few keepers and animals suffer; too few rangers and poachers move in. Letting people go
   damages the village's trust for weeks.
 - **Bankruptcy** closes the gate if your balance stays below −$50,000 for five days in a row. Borrow or sell animals to
@@ -205,7 +207,7 @@ Press <kbd>G</kbd> to pick one. Each has a deadline and awards up to three stars
 |---|---|---|---|
 | **The Pride Grows** | Keeping 6 or more lions for 60 days running | 180 days | Buying lions isn't enough. Add zebra and impala so the pride can eat. |
 | **A Balanced Range** | Holding the biodiversity index at 92 or higher for 60 days | 240 days | Keep many species in even numbers rather than one huge herd. |
-| **In the Black** | Reaching $1.3 million, net of loans | 365 days | Raise room rates in the camp panel until rooms stop filling. |
+| **In the Black** | Reaching $900,000, net of loans | 365 days | Raise room rates in the camp panel until rooms stop filling. |
 | **Fire Season** | Surviving three wildfires, losing at most 1 building and 20 hectares | 90 days | Drop water around a fire early, before it reaches the lodge. |
 
 ### When things go wrong
@@ -460,7 +462,7 @@ SimSafari/
 | `npm run dev` | Development server with live reload |
 | `npm run build` | Production build in `dist/` |
 | `npm run lint` | Project rules, such as no unseeded randomness and no cross-module imports |
-| `node src/modules/simulation/test.mjs` | Simulation tests (269) |
+| `node src/modules/simulation/test.mjs` | Simulation tests (275) |
 | `node tools/guide-animals.test.mjs` | Field guide animal tests (124) |
 | `node tools/guide-ui.test.mjs` | Field guide and quiz tests (61) |
 | `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available. Needs the dev server running |

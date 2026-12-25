@@ -515,6 +515,21 @@ P5's `salt-lick` sightings bar had been riding single-tour noise, and that the P
 dead code. A ×2 rework then flipped sign by seed, so the owner dropped the sightings claim: the boost
 is removed and `salt-lick` gates on herd gathering at the lick (`docs/requests/p5.md` #4–#5).
 
+## Seasons and weather (2026-12-25)
+
+The simulation owns the calendar and the weather: dry and wet seasons of `CONST.seasonLength` = 90 days, day 1 dry, one weather
+roll a day (rain on ~40 % of wet days, ~5 % of dry ones). It passes `{season, rain, cloud}` to `environment.setWeather()`,
+which only shows it. Before, the live game read the season from `environment`, which nothing ever changed: it was dry forever.
+
+* Visitors: `wetSeasonVisitors` 0.9, `rainDeters` 0.3, `cloudDeters` 0.1. Opening park, seed 1, left alone: about +$1,500 a
+  day in the dry season, about break-even in the wet; $630–715k after a year. At the old 0.8 / 0.5 / 0.2 it lost $1,500 a day all
+  wet season and ended the year at $234k.
+* Locusts rolled on the first wet day only, and lightning needed a severe drought. Both now follow their specs: 26 % of wet seasons
+  bring a swarm, 30 % of dry seasons a natural fire (7 of 24 seeds each in `test.mjs`).
+* **In the Black** went from $1.3M to **$900k**: idle $631k, the ranger-and-room-rates replay wins on day 265, or on day 374 of the park
+  (314 of the mission) when started on day 61. The other three missions hold unchanged, and Fire Season also when started in the rain.
+* `?weather=` pins the sky only; the simulation's own weather goes on. Older numbers in this file were measured on the always-dry park.
+
 ## Known gaps (honest)
 
 * **Salt-lick happiness bonus is not measurable in a single full-game run**: the +0.03 target bonus is
@@ -593,9 +608,8 @@ is removed and `salt-lick` gates on herd gathering at the lick (`docs/requests/p
   only `traffic`'s vehicles are individually simulated.
 * Poaching risk is a ranger-staffing probability that removes animals and emits events — no poacher
   agents to spot or intercept.
-* `speed(n)` forwards raw game-hours/second to `app.setSpeed`, while `ui`'s speed multipliers apply
-  on top of a 0.05 base — mixing the two APIs multiplies (ui 1× + `sim.speed(1)` = 0.05 gh/s, but
-  calling `sim.speed(3)` directly is 60× ui's 3×). Composer-facing quirk; see park README.
+* `speed(n)` takes the top bar's multiplier (1 / 3 / 10; 1 is 0.05 game-hours per real second). Until 2026-12-25 it passed `n` on
+  raw and, called last by `ui`, ran every speed 20 times too fast.
 * `runDays(n)` fast-forwards the daily loop but not animations/particles (they are other modules'
   concern); screenshots mid-`runDays` show the correct state, not the correct motion.
 * README (this file) written 2026-09-05 by the integrator after the original builder was killed by

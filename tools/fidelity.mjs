@@ -832,7 +832,7 @@ async function scenarioMissionReplay(browser) {
     'balanced-range': [{ day: 1, buy: ['cheetah', 1, 'lion'] }, { day: 1, buy: ['rhino', 2] }, { day: 1, buy: ['giraffe', 3] }, { day: 1, plant: ['sour_plum', 0, -300, 135, 0.45] }, { day: 1, plant: ['knobthorn', 250, 300, 200, 0.3] }, { day: 1, plant: ['marula', -300, 250, 205, 0.25] }],
     // recalibrated for the P4 economy (idle nets $1.19M/yr now): trim the redundant ranger AND
     // push the room rates the market still pays — lodge 92%-occupied at $180 takes $240, the
-    // always-full tents take $80. Measured: idle $1,192,829 < $1.3M < trim+rates $1,524,060
+    // always-full tents take $80. Measured with real seasons (2026-12-25): idle $631k < $900k, trim+rates wins on day 265
     'in-the-black': [{ day: 1, price: 15 }, { day: 1, fire: ['ranger', 1] }, { day: 1, rate: ['lodge', 240] }, { day: 1, rate: ['tent', 80] }],
     // policy 'defend': weekly water drops on every building AND, each morning, a water ring over every
     // burning cluster (+1 cell) so it cannot spread. Measured (full game, seed 1): buildings-only drops
@@ -946,11 +946,10 @@ async function scenarioMissionReplay(browser) {
 // ---------------------------------------------------------------- Wave P4 (docs/specs/p4-camp-advisors.md)
 
 /** lodging-elasticity: per tier, three rates (0.7x, 1x, 1.5x the reference). The ELASTICITY is
- * measured instantaneously from the uncapped demand at a fixed park state (set rate, one day, read
- * want) — sequential 30-day runs let reputation drift (+25% arrivals by the last run) cancel the
- * lodge's weak price response (measured eps 0.01 that way), so the 30-day runs are used only for
- * occupancy non-increasing in rate per tier, run in DESCENDING rate order so drift pushes WITH the
- * assertion. Non-vacuity: at 1x every tier's occupancy is > 0. */
+ * measured from the uncapped demand after one day at a rate, the 30-day runs only for occupancy
+ * non-increasing in rate. Every measurement starts from the same saved park (saves.collect/apply), so
+ * weather, season and reputation are equal and only the rate differs: since the seasons (2026-12-25)
+ * consecutive days no longer compare. Non-vacuity: at 1x every tier's occupancy is > 0. */
 async function scenarioLodgingElasticity(browser) {
   const { page, errors } = await loadGame(browser, { label: 'lodging-elasticity' });
   const out = await page.evaluate(async () => {
@@ -959,10 +958,13 @@ async function scenarioLodgingElasticity(browser) {
     const REF = { tent: 60, cottage: 110, lodge: 180 };
     // settle to a representative state at reference rates first
     for (let d = 0; d < 30; d++) sim.runDays(1);
+    const saves = window.__SIM__.app.saves, start = saves.collect();
+    const rewind = () => saves.apply(structuredClone(start));
     const instant = {};
     for (const tier of ['tent', 'cottage', 'lodge']) {
       instant[tier] = {};
       for (const mult of [0.7, 1.0, 1.5]) {
+        rewind();
         for (const t in REF) sim.setRoomRate(t, Math.round(REF[t] * (t === tier ? mult : 1)));
         sim.runDays(1); // a day at this rate so the 17:00 check-in re-computes with it
         instant[tier][mult] = sim.getLodging()[tier].want;
@@ -970,6 +972,7 @@ async function scenarioLodgingElasticity(browser) {
       instant[tier].elasticity = +(Math.log(instant[tier][0.7] / instant[tier][1.5]) / Math.log(1.5 / 0.7)).toFixed(2);
     }
     const run = async (tier, mult) => {
+      rewind();
       for (const t in REF) sim.setRoomRate(t, Math.round(REF[t] * (t === tier ? mult : 1)));
       let occSum = 0, arr = 0, days = 0;
       for (let d = 0; d < 30; d++) {

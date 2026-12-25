@@ -52,7 +52,7 @@ generated:
   gated on `!ctx.isShowcase`, so a lone `?module=park` run would otherwise be bare ground).
 * **Four safari vehicles on tour** (`traffic.startTour({from, stops, durationHours: 4})`), routed from
   the gate to different combinations of the four habitats via real graph node ids.
-* **Simulation at speed 1** (`ctx.app.setSpeed(1)`) with a staffed, volume-priced opening economy
+* **Simulation at normal speed** (`ctx.app.setSpeed(0.05)`, the top bar's 1×; until 2026-12-25 this was `1`, twenty times too fast) with a staffed, volume-priced opening economy
   (round 3, `build.js` step 8b): $15 tickets (the arrival model's price factor clamps at 2.0 —
   ≈$12 and below all arrive identically — so $15 sells the same crowds for more at the gate),
   4 keepers (one per ~20 animals — the care term is what makes births possible), 7 guides (full
@@ -192,7 +192,7 @@ habitat camera) — still inside budget, but it is the first thing to trim if th
 **Showcase clock note (fixed 2026-09-05):** `buildPark()` used to call `ctx.app.setSpeed(1)`
 unconditionally; under the screenshot tool's ~1 fps software renderer the 40-frame settle window
 burned ~35 game-hours, pushing every capture into a random night hour (the first `park-overview`
-screenshot came out black). The demo now runs at speed 1 only in the live game and only when the
+screenshot came out black). The demo now sets the speed only in the live game and only when the
 clock is not explicitly paused (`&speed=0` keeps capture pages deterministic).
 
 ## Fire: burnt buildings and rebuild (Wave P2, 2026-09-26)

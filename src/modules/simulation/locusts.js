@@ -50,7 +50,9 @@ export class LocustSwarms {
     if (season === 'wet') {
       if (this.lastSeason === 'dry' && this.wetDays === 0) this.wetDays = 1;
       else if (this.wetDays > 0) this.wetDays++;
-      if (this.lastSeason === 'dry' && this.wetDays >= 1 && this.wetDays <= 20 && this.rng.float() < L.outbreakP) {
+      // wetDays only counts in a wet season that followed a dry one (asking lastSeason again here left day 1 only)
+      if (this.wetDays >= 1 && this.wetDays <= 20 && this.rng.float() < L.outbreakP) {
+        this.wetDays = 21;                     // one outbreak a season
         this.lastSeason = season;
         return this.inject({ x: (this.rng.float() - 0.5) * this.sim.world.size * 0.6, z: (this.rng.float() - 0.5) * this.sim.world.size * 0.6, radius: 48 });
       }

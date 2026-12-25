@@ -182,7 +182,10 @@ export const CONST = Object.freeze({
                              // predationRate; below it the rate falls as ratio², leaving a prey refuge
                              // (predator–prey stability fix — the flat rate hunted prey to 0 by construction)
   sightingK: 0.12,            // P(see species) = 1 - exp(-n * visibility * roadFactor * K)
-  seasonLength: 90,           // days per season in the internal fallback calendar (dry, wet alternate)
+  // Fewer visitors in the wet season. Measured on the opening park (2026-12-25), which barely covers its fixed costs:
+  // at 0.8 / 0.5 / 0.2 the wet season lost it $1,500 a day and a year ended with $234k instead of ~$1M.
+  wetSeasonVisitors: 0.9, rainDeters: 0.3, cloudDeters: 0.1,
+  seasonLength: 90,           // days per season (dry, wet alternate; day 1 is dry)
   firebreakCost: 200,         // $/ha to bulldoze a firebreak stroke (Wave P2)
   waterCost: 120,             // $/ha for a water drop (Wave P2)
   historyCap: 400,

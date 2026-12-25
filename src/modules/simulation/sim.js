@@ -81,7 +81,8 @@ export class Simulation {
    *   notify(level, text)  → ui:notify
    *   emit(name, payload)  → event bus
    *   setSpeed(n)          → core time speed
-   *   hasModule(id)        → whether another module is present (environment owns weather/season)
+   *   hasModule(id)        → whether another module is present (environment shows the weather)
+   *   setWeather({season, rain, cloud}) → today's weather, for environment to show
    *   log(text)
    */
   constructor(world, rng, hooks = {}) {
@@ -118,6 +119,7 @@ export class Simulation {
     const w = this.world;
     this.clock = { hour: w.time?.hour ?? 8, day: w.time?.day ?? 1, prevHour: w.time?.hour ?? 8 };
     this._lastDay = this.clock.day;
+    this._firstDay = this.clock.day;
     this._peakInPark = 0;
     this._overnight = 0;
     this._arrivalAcc = 0;
@@ -612,7 +614,8 @@ export class Simulation {
     const drought = this._eventStrength('drought');
     const wind = w.weather?.wind || { x: 1, z: 0 };
     // natural strike: dry season, essentially rainless day, none recently
-    if (season === 'dry' && rain <= VEG.fire.naturalRain && this.clock.day - (this._lastNaturalFire ?? -999) >= VEG.fire.minInterval
+    // (`rain` is what the plants get, 0.4 on an ordinary dry day: the sky's own rain decides whether it is a dry day)
+    if (season === 'dry' && (this.dayPlan.weather?.rain ?? 0) <= VEG.fire.naturalRain && this.clock.day - (this._lastNaturalFire ?? -999) >= VEG.fire.minInterval
       && this.rng.float() < VEG.fire.naturalP) {
       const spot = veg.pickFireSite(this.rng.float());
       if (spot) {
@@ -767,21 +770,24 @@ export class Simulation {
 
   // ------------------------------------------------------------------ daily plan
 
-  _season() {
-    const w = this.world;
-    const owned = this.hooks.hasModule?.('environment');
-    if (owned && w.weather?.season) return w.weather.season;
-    return Math.floor((this.clock.day - 1) / CONST.seasonLength) % 2 === 0 ? 'dry' : 'wet';
-  }
+  /** The calendar: dry and wet seasons take turns, starting dry on day 1. */
+  _season() { return Math.floor((this.clock.day - 1) / CONST.seasonLength) % 2 === 0 ? 'dry' : 'wet'; }
 
+  /** Today's weather, rolled once per day: the wet season rains on ~40 % of its days, the dry season on ~5 %.
+   * environment only shows it (setWeather hook). The opening day keeps the sky the game starts with. */
   _weatherToday() {
-    const w = this.world.weather || {};
-    const owned = this.hooks.hasModule?.('environment');
-    if (owned) return { cloud: w.cloud ?? 0.2, rain: w.rain ?? 0 };
-    // internal fallback: wet season rains ~40 % of days, dry season ~5 %
-    const wet = this._season() === 'wet';
+    if (this.clock.day === this._firstDay && this.hooks.hasModule?.('environment')) {
+      const w = this.world.weather || {};
+      return { cloud: w.cloud ?? 0.2, rain: w.rain ?? 0 };
+    }
+    const season = this._season(), wet = season === 'wet';
     const rain = this.rng.bool(wet ? 0.4 : 0.05) ? this.rng.range(0.3, 1) : 0;
     const cloud = clamp01(rain > 0 ? 0.6 + rain * 0.4 : this.rng.range(0, wet ? 0.6 : 0.35));
+    try { this.hooks.setWeather?.({ season, rain, cloud }); } catch (e) { this._log('setWeather hook failed: ' + e.message); }
+    if (this.clock.day > this._firstDay && (this.clock.day - 1) % CONST.seasonLength === 0) {
+      this._notify('info', wet ? 'The wet season has begun: plants grow faster, fewer visitors come, and locusts may follow the rain'
+        : 'The dry season has begun: visitors return, water runs short, and lightning can start fires');
+    }
     return { cloud, rain };
   }
 
@@ -790,9 +796,9 @@ export class Simulation {
     const price = Math.max(1, eco.ticketPrice || CONST.refPrice);
     const priceFactor = clamp(Math.pow(CONST.refPrice / price, CONST.priceElasticity), 0.05, 2.0);
     const season = this._season();
-    const seasonFactor = season === 'dry' ? 1.0 : 0.8;
+    const seasonFactor = season === 'dry' ? 1.0 : CONST.wetSeasonVisitors;
     const wx = this._weatherToday();
-    const weatherFactor = clamp(1 - 0.5 * wx.rain - 0.2 * wx.cloud, 0.3, 1);
+    const weatherFactor = clamp(1 - CONST.rainDeters * wx.rain - CONST.cloudDeters * wx.cloud, 0.3, 1);
     const repFactor = 0.25 + 1.5 * this.reputation;
     this.attraction = this._attraction();
     const attractionFactor = 0.4 + 0.8 * this.attraction;
