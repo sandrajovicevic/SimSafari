@@ -62,7 +62,9 @@ export function makeHooks(c) {
     takeSightings: () => { if (!sightings.size) return null; const m = new Map(sightings); sightings.clear(); return m; },
     notify: (level, text) => c.events.emit('ui:notify', { level, text }),
     emit: (name, payload) => c.events.emit(name, payload),
-    setSpeed: (n) => c.app?.setSpeed?.(n),
+    // speed(n) takes the top bar's multiplier: 1x is 0.05 game-hours per real second (it used to pass n on as it came,
+    // which undid ui's own conversion and ran every speed 20 times too fast)
+    setSpeed: (n) => c.app?.setSpeed?.(0.05 * n),
     // a showcase stages its own sky, and ?weather= pins it
     setWeather: (w) => { if (!c.isShowcase && !c.params?.weather) c.modules.get('environment')?.setWeather?.(w); },
     hasModule: (id) => c.modules.has(id),

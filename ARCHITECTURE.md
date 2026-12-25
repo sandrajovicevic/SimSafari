@@ -365,7 +365,7 @@ The original loop, which `simulation` must implement and `ui` must expose:
 * **Village / staff** (SimSafari had a village whose prosperity depends on park success): modelled
   as staff satisfaction affecting upkeep efficiency. Simplified; documented as such.
 
-Sim runs at 10 ticks per game-hour of real speed 1; time speed 0/1/3/10.
+Sim runs at 10 ticks per game-hour; the top bar offers 0/1/3/10×, where 1× is 0.05 game-hours per real second (a day in 8 minutes).
 
 ---
 

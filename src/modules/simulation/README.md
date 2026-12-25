@@ -608,9 +608,8 @@ which only shows it. Before, the live game read the season from `environment`, w
   only `traffic`'s vehicles are individually simulated.
 * Poaching risk is a ranger-staffing probability that removes animals and emits events — no poacher
   agents to spot or intercept.
-* `speed(n)` forwards raw game-hours/second to `app.setSpeed`, while `ui`'s speed multipliers apply
-  on top of a 0.05 base — mixing the two APIs multiplies (ui 1× + `sim.speed(1)` = 0.05 gh/s, but
-  calling `sim.speed(3)` directly is 60× ui's 3×). Composer-facing quirk; see park README.
+* `speed(n)` takes the top bar's multiplier (1 / 3 / 10; 1 is 0.05 game-hours per real second). Until 2026-12-25 it passed `n` on
+  raw and, called last by `ui`, ran every speed 20 times too fast.
 * `runDays(n)` fast-forwards the daily loop but not animations/particles (they are other modules'
   concern); screenshots mid-`runDays` show the correct state, not the correct motion.
 * README (this file) written 2026-09-05 by the integrator after the original builder was killed by

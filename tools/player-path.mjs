@@ -96,6 +96,13 @@ await clickMap(wood.x, wood.z);
 const at = await ev((id) => { const w = window.__SIM__.world, a = w.animals.get(id); return w.grid.habitatId[w.cellAt(a.x, a.z).index]; }, zebra);
 check('Relocate moves the same animal to the clicked habitat', at === wood.id, `habitat ${at}`);
 
+// ---- speed: a day lasts 8 minutes at 1x
+const pace = [];
+for (let i = 0; i < 4; i++) { await page.locator('.speed button').nth(i).click(); pace.push(await ev(() => window.__SIM__.world.time.speed)); }
+await page.keyboard.press('Comma'); pace.push(await ev(() => window.__SIM__.world.time.speed));
+await page.locator('.speed button').first().click();
+check('the speed buttons and keys give 1x, 3x and 10x', [0, 0.05, 0.15, 0.5, 0.15].every((v, i) => near(pace[i], v, 1e-6)), pace.join(' '));
+
 // ---- management panel
 await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
 await page.keyboard.press('p');
