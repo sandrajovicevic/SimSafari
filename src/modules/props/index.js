@@ -676,12 +676,15 @@ function rebuildCover() {
   for (const it of S.items.values()) addCover(it);
 }
 
+/** The ground as it is drawn: on cliff rims it lies below world.getHeight() (terrain/mesh.js). */
+function surfaceAt(x, z) { return S.terrain?.getSurfaceHeight ? S.terrain.getSurfaceHeight(x, z) : S.world.getHeight(x, z); }
+
 function placeItem(kind, x, z, opts = {}) {
   const sp = S.species.get(kind);
   if (!sp) return null;
   const rng = opts.rng || S.rng;
   const vi = opts.variant !== undefined ? clamp(opts.variant | 0, 0, sp.variants.length - 1) : rng.int(0, sp.variants.length - 1);
-  const y = opts.y !== undefined ? opts.y : S.world.getHeight(x, z);
+  const y = opts.y !== undefined ? opts.y : surfaceAt(x, z);
   const item = {
     id: opts.id || ('prop_' + (S.nextId++)),
     kind, vi, x, z, y,
@@ -1027,7 +1030,7 @@ function onTerrainModified(p) {
     if (it.x < r.x0 || it.x > r.x1 || it.z < r.z0 || it.z > r.z1) continue;
     const h = S.world.getHeight(it.x, it.z);
     if (h < waterLevelAt(it.x, it.z) + 0.2) { doomed.push(it.id); continue; }
-    it.y = h - (it.kind === 'boulder' ? it.scale * 0.28 : it.kind === 'shrub' || it.kind === 'termite' ? 0.05 : 0.12);
+    it.y = surfaceAt(it.x, it.z) - (it.kind === 'boulder' ? it.scale * 0.28 : it.kind === 'shrub' || it.kind === 'termite' ? 0.05 : 0.12);
   }
   for (const id of doomed) removeItem(id);
   S.grass?.invalidate(r.x0, r.z0, r.x1, r.z1);
@@ -1287,6 +1290,9 @@ export default {
       const sp = S.species.get(it.kind);
       if (!sp) continue;
       const item = { ...it, vi: Math.min(it.vi, sp.variants.length - 1), vc: S.world.vegCell(it.x, it.z), slot: KIND_SLOT[it.kind] ?? -1, u: hashU(it.x, it.z), hidden: false };
+      // parks saved before 2026-12-30 have boulders on the old, taller cliff rim: let those down
+      const drawn = surfaceAt(it.x, it.z);
+      if (it.y > drawn + 0.01) item.y -= Math.max(0, S.world.getHeight(it.x, it.z) - drawn);
       S.items.set(item.id, item); kindList(item.kind).push(item);
     }
     S.stats.trees = 0; S.stats.props = 0;
