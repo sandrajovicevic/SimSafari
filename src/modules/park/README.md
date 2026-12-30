@@ -51,8 +51,8 @@ generated:
   `terrain:ready` listener; the showcase path calls `props.scatter({})` explicitly (that listener is
   gated on `!ctx.isShowcase`, so a lone `?module=park` run would otherwise be bare ground).
 * **Four safari vehicles on tour** (`traffic.startTour({from, stops, durationHours: 4})`), routed from
-  the gate to different combinations of the four habitats via real graph node ids. Each tour runs once and ends back at the
-  gate; nothing starts new ones.
+  the gate to different combinations of the four habitats via real graph node ids. Each runs once and ends back at the
+  gate; later tours are `traffic`'s own (its README, "Tours").
 * **Simulation at normal speed** (`ctx.app.setSpeed(0.05)`, the top bar's 1×; until 2026-12-25 this was `1`, twenty times too fast) with a staffed, volume-priced opening economy
   (round 3, `build.js` step 8b): $15 tickets (the arrival model's price factor clamps at 2.0 —
   ≈$12 and below all arrive identically — so $15 sells the same crowds for more at the gate),
