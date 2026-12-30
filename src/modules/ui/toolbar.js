@@ -1,5 +1,5 @@
 // Bottom toolbar: category bar + item cards. Choosing an item emits tool:request {tool, options}; `tools` answers with tool:selected.
-import { el, clear, append, fmtMoney, titleCase } from './dom.js';
+import { el, clear, append, fmtMoney, fmtInt, titleCase } from './dom.js';
 import { icon, hasIcon, animalIconName } from './icons.js';
 import { SPECIES_ORDER, BUILDINGS, OVERLAYS, speciesFacts } from './species.js';
 import { PLANTS } from '../../core/Plants.js';
@@ -94,13 +94,16 @@ export function createToolbar(root, s) {
   const pill = el('div.active-tool-pill.panel.pe', { hidden: true });
   const items = el('div.tb-items.panel.pe', { hidden: true });
   const cats = el('div.tb-cats.panel.pe');
-  node.append(pill, items, cats);
+  // second line over the pill (road across water); no .pe, so the map under it stays clickable
+  const note = el('div.active-tool-pill.panel', { hidden: true });
+  node.append(note, pill, items, cats);
   root.appendChild(node);
 
   let categories = [];
   let open = null;          // open category id
   let overlay = 'none';
   const catButtons = new Map();
+  let drawnTool, drawnPreview; // what the last refresh() showed
 
   function setCategories(list) {
     categories = list;
@@ -161,6 +164,11 @@ export function createToolbar(root, s) {
   }
 
   function refresh() {
+    // a new quote for the same tool only touches the pill: a road quote changes with every mouse move,
+    // and rebuilding all the cards for it would be wasted work
+    const quoteOnly = s.activeTool === drawnTool && s.toolPreview !== drawnPreview;
+    drawnTool = s.activeTool; drawnPreview = s.toolPreview;
+    if (quoteOnly) { renderPill(resolveActiveItem()); return; }
     const activeItem = resolveActiveItem();
     for (const c of categories) {
       if (!c.items) continue;
@@ -168,11 +176,18 @@ export function createToolbar(root, s) {
       const has = !!activeItem && c.items.includes(activeItem);
       b?.classList.toggle('active-tool', has);
     }
-    // pill
+    renderPill(activeItem);
+    renderItems();
+  }
+
+  function renderPill(item) {
     const t = s.activeTool;
+    const road = t?.tool === 'road' && s.toolPreview?.tool === 'road' ? s.toolPreview : null;
+    const bridge = road ? bridgeText(road) : '';
+    note.hidden = !bridge;
+    if (bridge) { clear(note); append(note, [icon('warn'), el('span', { text: bridge })]); }
     if (t && t.tool) {
       clear(pill);
-      const item = activeItem;
       let cost = item ? (typeof item.cost === 'number' ? fmtMoney(item.cost) : item.cost) : '';
       const pv = s.toolPreview; // live quote from the active tool (plant: cost of the disc under the cursor)
       if (pv && pv.tool === t.tool && pv.ha > 0) cost = fmtMoney(pv.cost) + ' · ' + pv.ha.toFixed(2) + ' ha' + (pv.affordable ? '' : ' · can\'t afford');
@@ -182,10 +197,29 @@ export function createToolbar(root, s) {
       // null<span class="muted">·</span>...` whenever `cost` is falsy). This project's own
       // append() helper (dom.js) exists exactly to skip null/undefined/false children — use it.
       append(pill, [icon(item?.icon || 'select'), el('span', { text: item?.name || titleCase(t.tool) }),
-        cost ? el('span.muted', { text: cost }) : null, el('span.muted', { text: '·' }), el('span.muted', null, 'Cancel', el('span.key', { text: 'Esc' }))]);
+        road ? roadQuote(road) : cost ? el('span.muted', { text: cost }) : null, el('span.muted', { text: '·' }), el('span.muted', null, 'Cancel', el('span.key', { text: 'Esc' }))]);
       pill.hidden = false;
     } else pill.hidden = true;
-    renderItems();
+  }
+
+  /** Length, price and how to finish. The price runs to the cursor; Enter stops at the last placed point, so its price is named when it differs. */
+  function roadQuote(q) {
+    const out = [el('span', { text: fmtInt(q.length) + ' m' }),
+      el('span.' + (q.affordable ? 'good' : 'bad'), { text: fmtMoney(q.cost) + (q.affordable ? '' : ' · can\'t afford') })];
+    if (q.points < 2) return out;
+    const same = q.doneCost === q.cost;
+    out.push(el('span.muted', { text: '·' }));
+    if (!same) out.push(el('span.muted', { text: 'Double-click to finish here' }), el('span.muted', { text: '·' }));
+    out.push(el('span.muted', null, el('span.key', { text: 'Enter' }), same ? ' or double-click to finish'
+      : ` to stop at the last point (${fmtMoney(q.doneCost)}${q.doneAffordable ? '' : ', can\'t afford'})`));
+    return out;
+  }
+
+  /** Plain words for what roads builds over water: timber decks, concrete under paved roads, at the normal price per metre. */
+  function bridgeText(q) {
+    if (!q.bridges) return '';
+    const what = q.kind === 'paved' ? 'concrete' : 'timber';
+    return `Crosses ${fmtInt(q.water)} m of water: ${q.bridges === 1 ? `a ${what} bridge` : `${q.bridges} ${what} bridges`} will be built there, included in the price`;
   }
 
   /** The catalogue card for the current active tool, if any (used by the pill and card/category highlighting). */
@@ -200,6 +234,11 @@ export function createToolbar(root, s) {
     // echoing what was requested (e.g. 'building.place' comes back as 'building' with extra rot/bulldoze
     // fields) — fall back to matching the catalogue by the option that actually identifies the item.
     if (options) {
+      // roads and terrain come back as 'road' + kind and 'terrain' + mode: without this the pill says just "Road",
+      // and every terrain tool matched "Paint biome" below because they all carry a biome option
+      const name = tool === 'road' ? (options.bulldoze ? 'bulldoze' : 'road.' + options.kind)
+        : tool === 'terrain' ? 'terrain.' + (options.mode === 'paintBiome' ? 'paint' : options.mode) : null;
+      if (name) for (const c of categories) for (const it of c.items || []) if (it.tool === name) return it;
       for (const key of ['type', 'species', 'overlay', 'biome', 'plant']) {
         if (options[key] === undefined) continue;
         for (const c of categories) for (const it of c.items || []) if (it.options?.[key] === options[key]) return it;

@@ -75,6 +75,21 @@ vertex-coloured sheet showing that plant's cover / `maxCover`; ui's View → Veg
 game: aloe disc quoted and charged $92.16 for 0.10 ha, undo refunds to the cent, redo re-charges, 0 console
 errors (`tools/shots/p1ui-plant-hover.png`, `p1ui-planted.png`, `p1ui-veg-overlay.png`).
 
+### Road quote (2026-12-30)
+While a path has at least one placed point, `RoadTool` emits `tool:preview {tool:'road', kind, points, length, cost,
+affordable, doneLength, doneCost, doneAffordable, water, bridges}` (metres and dollars rounded), and `tool:preview null` once
+the path is finished, cancelled or the tool changes. It is sent only when one of these values changes. `length`/`cost` run
+to the cursor, which is what a double-click there builds; `doneLength`/`doneCost` stop at the last placed point, which is what
+Enter builds. ui's pill shows both when they differ.
+
+* Price: the quote and the charge use the same measure, the straight legs between the snapped points. `roads` then lays a smooth
+  curve through them, so a bent road comes out slightly longer than it is billed: 0 % for two points, 0.7 % for a gentle S,
+  2.4 % for a sharp zigzag.
+* Water: sampled every metre along that same curve with `terrain.isWaterAt` (river and pans). `water` is metres of water,
+  `bridges` the decks expected (gaps under 10 m join, as in `roads/ribbon.js`). A bridge costs nothing extra; the pill
+  only says that one will be built.
+* A path `roads` refuses (under 2 m) is no longer charged.
+
 ### Held terrain stroke cost (2026-09-26)
 The P2 prerequisite "held-stroke cost under budget" is met by the terrain/zoning changes (rect-limited
 uploads, deferred habitat/fence/overlay/water rebuilds; see terrain and zoning READMEs), not by tools code:
@@ -182,6 +197,7 @@ a bug — it is reliable and cheap, and degrades gracefully (never throws) when 
 | event | direction | payload |
 |---|---|---|
 | `tool:selected` | emits | `{tool, options}` — on every successful `activate()` |
+| `tool:preview` | emits | live quote for ui's pill, or `null` to clear it — road (see Road quote), plant, fire, wildlife |
 | `tool:applied` | emits | `{tool, detail}` — after every committed action (stroke end, road commit/bulldoze, building place/bulldoze, animal release/delete, zone stroke/fill, undo, redo) |
 | `tool:confirmRequest` | emits | `{kind, id, message}` — first Delete press on a selection |
 | `selection:changed` | emits | `{kind, id}` — `world.selection` owner |
@@ -297,8 +313,8 @@ reads within 32/255 of the direct path at night vs a 258/255 wash before; draws 
   `updateMs` 83 → **14 ms mean, 34 ms peak**. What remains: chunk rebuild/height texture/reclassify per
   edit, roads re-conforming on `terrain:modified`, and three re-uploading the full control textures
   on the render side. Coalescing brush applications across frames would divide it further.
-- **Road preview has no length/cost readout, no straight mode and no water-crossing warning** (the spec
-  asks for a cost preview and straight/curve modes). The ribbon now follows the terrain under each edge
+- **Road preview has no straight mode** (the spec asks for straight/curve modes; two points give a straight
+  road). The ribbon now follows the terrain under each edge
   (2026-09-25) instead of a flat cross-section, but still draws with depth test on.
 - **Selection marker**: sized from the building footprint (half-diagonal + 1.5 m) with a thin band for
   large radii (2026-09-25: the fixed 4 m ring sat hidden under the lodge); it follows walking animals
