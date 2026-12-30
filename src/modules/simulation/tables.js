@@ -47,7 +47,9 @@ export const BUILDINGS = Object.freeze([
   { key: 'tent',      match: ['tent'],                        upkeep: 95,  beds: 2, quality: 0.55, rate: 60,  tier: 'tent' },
   { key: 'cottage',   match: ['cottage', 'cabin', 'chalet'],  upkeep: 450, beds: 6, quality: 0.70, rate: 110, tier: 'cottage' },
   { key: 'lodge',     match: ['lodge', 'camp', 'hotel'],      upkeep: 400, beds: 40, quality: 0.70, rate: 90, tier: 'lodge' },
-  { key: 'gate',       match: ['gate', 'entrance'],             upkeep: 60 },
+  // above 'gate': a 'fencegate' is no entrance
+  { key: 'fence',      match: ['fence'],                        upkeep: 5 },
+  { key: 'gate',       match: ['gate', 'entrance'],             upkeep: 60, entrance: 1 },
   { key: 'hide',       match: ['hide', 'blind', 'viewpoint'],   upkeep: 25, closeness: 0.12 },
   { key: 'tower',      match: ['tower', 'lookout'],             upkeep: 40, closeness: 0.10 },
   { key: 'ranger',     match: ['ranger', 'patrol', 'station'],  upkeep: 90, patrol: 1 },
@@ -68,7 +70,6 @@ export const BUILDINGS = Object.freeze([
   { key: 'vet',        match: ['vet', 'clinic', 'hospital'],    upkeep: 150, vet: 1 },
   { key: 'village',    match: ['village', 'housing', 'quarters', 'staff'], upkeep: 100, morale: 0.10 },
   { key: 'fuel',       match: ['fuel', 'petrol'],               upkeep: 50 },
-  { key: 'fence',      match: ['fence'],                        upkeep: 5 },
   { key: 'generic',    match: [],                               upkeep: 50 },
 ]);
 
@@ -152,6 +153,19 @@ export const STAFF = Object.freeze({
   lodge:       { wage: 80,  label: 'Lodge staff', per: 'beds',             covers: 15 },
 });
 
+/**
+ * What maintenance and lodge staff change. Both are neutral at the coverage the opening park is staffed with (2 of 7, with
+ * room for a few more buildings down to `wornAt`, and 3 of 4): fewer people hurt from there, more people pay off up to the full need.
+ *   maintenance: `condition` follows its coverage by `rate` a day (a month to run down or to repair). At full coverage
+ *     upkeep falls by `saves` and visitors are happier by `pleases`; at none, `wastes` / `annoys`, and roads lose
+ *     `roadWear` of their comfort.
+ *   lodge: below `lodgeAt` beds close in proportion (nobody to make them up); above it guests spend up to `service` more.
+ */
+export const CARE = Object.freeze({
+  maintenanceAt: 2 / 7, wornAt: 0.2, rate: 0.04, saves: 0.08, wastes: 0.25, pleases: 0.02, annoys: 0.07, roadWear: 0.5,
+  lodgeAt: 3 / 4, service: 0.06,
+});
+
 export const STAFF_ORDER = Object.freeze(Object.keys(STAFF));
 
 /** Global tunables. All time in game-days unless noted. */
@@ -186,6 +200,7 @@ export const CONST = Object.freeze({
   // at 0.8 / 0.5 / 0.2 the wet season lost it $1,500 a day and a year ended with $234k instead of ~$1M.
   wetSeasonVisitors: 0.9, rainDeters: 0.3, cloudDeters: 0.1,
   seasonLength: 90,           // days per season (dry, wet alternate; day 1 is dry)
+  rebuildShare: 0.4,          // rebuilding a burnt building costs this share of its price
   firebreakCost: 200,         // $/ha to bulldoze a firebreak stroke (Wave P2)
   waterCost: 120,             // $/ha for a water drop (Wave P2)
   historyCap: 400,
@@ -264,6 +279,7 @@ export const VEG = Object.freeze({
     minFuel: 0.06,         // min total cover (all plants summed) for a cell to carry fire
     fuelFull: 0.5,         // total cover at/above which a cell burns at full spread chance
     spreadBase: 0.32,      // P(ignite) per burning neighbour per day at full fuel, perfectly dry, no wind
+    dryMax: 0.6,           // driest the range gets (an ordinary dry day is 0.55): a drought makes fires worse, but at 1 one containment budget burned up to 54 ha
     windBoost: 0.6,        // downwind neighbours: spread chance x (1 + windBoost x alignment)
     burnDays: 2,           // days a cell burns before it goes to the burnt/regrowing state
     residue: Object.freeze({ grass: 0.08, shrub: 0.12, tree: 0.55 }), // surviving cover share after the burn

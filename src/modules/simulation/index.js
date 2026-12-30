@@ -192,7 +192,9 @@ export default {
       });
       ctx.events.on('habitat:changed', () => sim?.veg.invalidateHabitats());
       ctx.events.on('zone:changed', () => sim?.veg.invalidateHabitats());
+      for (const ev of ['building:placed', 'building:removed']) ctx.events.on(ev, () => sim?.checkGate(false)); // told at the next hour: the park may still be going up
       for (const ev of ['habitat:changed', 'zone:changed', 'road:added', 'road:removed', 'road:changed', 'building:placed', 'building:removed', 'terrain:modified']) ctx.events.on(ev, inval);
+      ctx.events.on('fire:rebuilt', ({ id }) => sim?.noteRebuilt(id));
       ctx.events.on('building:placed', () => sim?.invalidateCaches());
       ctx.log.info('simulation ready (headless)');
     } catch (err) {

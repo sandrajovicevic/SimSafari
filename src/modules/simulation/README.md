@@ -96,7 +96,7 @@ sprayLocusts(x, z, radius=48) → {ok, swarms, ha, cost}
                                                   //   80 %, $180/ha via spend(…, 'spray')
 speed(n) / reset(seed) / runDays(n) / markStart()   // speed takes the top bar's multiplier: 1 is 0.05
                                                   //   game-hours per real second
-firebreak(x0, z0, x1, z1, width=12) / waterDrop(x, z, radius=32) → {ok, cells, ha, cost}
+firebreak(x0, z0, x1, z1, width=12) / waterDrop(x, z, radius=32) → {ok, cells, ha, cost}   // waterDrop also: out = burning cells put out
 fireStats() → {burning, burntHa, wetCells, fires, version}        // Wave P2
 locusts                                           // the locust manager (read-only use)
 plant(type, x, z, radius, cover=0.25)             // plant a core/Plants.js id in a disc: cells get
@@ -169,6 +169,7 @@ measured 0 births in the demo's first month — births per animal per day at ful
 | `sim:day` | emits | `{day, report}` |
 | `vegetation:changed` | emits | `{x0, z0, x1, z1}` world metres — after seeding (whole world), after `plant()` (the planted rect), and after each daily step (bounding rect of the cells where any plant moved ≥ 0.02 since the last emit; none when nothing did) |
 | `terrain:ready`, whole-world `terrain:modified` | consumes | reseed the vegetation from the (new) biomes |
+| `fire:rebuilt` | consumes | `{id}` from park: the building works again and can burn again |
 | `visitor:sighting` | consumes | `{species, vehicleId, distance}` (feeds daily sightings) |
 | `habitat:changed`, `zone:changed`, `road:added/removed/changed`, `building:placed/removed`, `terrain:modified` | consumes | habitat-quality cache invalidation |
 | `mission:progress` | emits | Wave P3: `{id, progress, day}` once per day end while a mission is active |
@@ -268,7 +269,7 @@ visibly slower to recover. Natural strikes: dry season + rainless day + >= 20 d 
 with a 150-cell containment budget (~3.8 ha) so wild fires self-limit; scripted fires
 (`injectEvent('fire', {x, z, radius})`) are unlimited. New APIs: `firebreak(x0,z0,x1,z1,width)`
 ($200/ha — bulldozes to 0.005/plant so total fuel lands under the 0.06 carry-fire line; regrows at
-15 % rate, so breaks need re-cutting), `waterDrop(x,z,r)` ($120/ha, ~7 days of wetness),
+15 % rate, so breaks need re-cutting), `waterDrop(x,z,r)` ($120/ha, ~7 days of wetness; puts out what burns there),
 `fireStats()`. Buildings: a burning cell over a footprint emits `fire:building {id, rebuildCost}`
 once; the park marks it burnt (stops contributing), rebuilds after 8 days at 40 % of base cost.
 Harness: `fire-response` (defended 7.1 ha / 0 buildings vs unprotected 13.4 ha / **7 buildings**)
@@ -413,8 +414,8 @@ With raw metrics + the 7-day mean on the three money/occupancy rules: 2 / 1 / 1 
 firings. (3) `overgrazed` read `perAnimal`, a field `report.habitats` never had, so it could never
 fire; the report's habitat species rows now carry `need` (n × per-animal need, as `habitatFood()`)
 and the rule reads it. 9 tests added (7 fail on the old code). `herd-unhappy` still oscillates
-under stress (9 firings in 75 days shown when every ranger and keeper is fired) — genuine
-happiness swings around its 0.45 line, left as is.
+under stress (9 firings in 75 days shown when every ranger and keeper is fired) — in fact its direction
+was reversed until 2026-12-30.
 
 ### Wave P5 — rainfall axis + locusts + salt licks (2026-10-01, branch `claude/p5-rainfall`)
 
@@ -536,7 +537,32 @@ which only shows it. Before, the live game read the season from `environment`, w
   (314 of the mission) when started on day 61. The other three missions hold unchanged, and Fire Season also when started in the rain.
 * `?weather=` pins the sky only; the simulation's own weather goes on. Older numbers in this file were measured on the always-dry park.
 
+## Fixes and staff effects (2026-12-30)
+
+* **Advisors**: `herd-unhappy` was reversed (it spoke when animals were happy). Also: `animals-dying` counts deaths beyond
+  births, `overgrazed` ignores predators, `fire-burning` lasts as long as the fire (new `report.fire = {burning, burntHa}`), and
+  a small profit inside the hysteresis band is no longer called a loss. New: `run-down` and `beds-closed`.
+* **Fire**: a water drop puts out the cells it lands on; they keep their plants and do not count as burnt. Drought no longer
+  slows a fire: its missing rain already counts, and `VEG.fire.dryMax` 0.6 (ordinary dry day: 0.55) keeps it in bounds. Synthetic
+  park, 24 fires, mean / worst: lightning 8.5 / 11.2 ha on dry days, 10.5 / 17.4 in a drought (54 worst without the cap);
+  unlimited for 10 days 7.5 and 11.3 ha.
+* **Fire Season keeps the season dry until it ends.** If that held rains back, a whole wet season starts the next day
+  (`seasonShift` moves the calendar); given up or ended before any rain was due, the calendar is untouched. Idle loses from day 1, 46,
+  91 and 135 (12 of 12 runs; it used to win from day 91).
+* **Burnt buildings** cost 40 % of their price to rebuild (`CONST.rebuildShare`; it was $2,000 for any of them), give no water, beds
+  or other effect and cost no upkeep meanwhile, and can burn again after `fire:rebuilt`. An opening-like park (6 seeds) that loses
+  its lodge on day 30 pays the $128,000 on day 38; its cash never fell below $62,000 by day 180.
+* **Maintenance and lodge staff matter** (`CARE` in tables.js), measured from the opening park's 2 of 7 and 3 of 4, which changes nothing.
+  Maintenance moves `report.condition` over about a month: full cover saves 8 % of upkeep and adds 0.02 satisfaction, none costs 25 %
+  more, 0.07 satisfaction and half the road comfort. Too few lodge staff close beds (`getLodging()[tier].open`); the full number makes
+  guests spend 6 % more. Opening-like park, 12 seeds, cash after a year against $69k as opened: 7 maintenance $198k, 4 lodge
+  staff $129k, both $284k; no maintenance −$1.0M, no lodge staff −$2.1M.
+* **No working entrance gate, no visitors.** Checked hourly and when buildings change; the player is told once.
+
 ## Known gaps (honest)
+
+* **Not measured in the real game yet**: the 2026-12-30 numbers above come from node parks (the synthetic one, and one given the
+  catalogue's prices and the opening park's staffing).
 
 * **Salt-lick happiness bonus is not measurable in a single full-game run**: the +0.03 target bonus is
   unit-tested, but over 20 days it sits below the run-to-run noise a lick introduces (seeds 1/2/3: mean
