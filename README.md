@@ -77,7 +77,8 @@ work. Most of it was done with Claude Code, and some with Z Code.
 - **Things go wrong.** Droughts, wildfires, disease, locusts, poachers and bad press, with tools to fight back.
 - **Four missions** with one to three stars, or open-ended free play.
 - **Three advisors.** An ecologist, a treasurer and a village liaison tell you what they see in your park.
-- **Your park saves itself.** Keep as many named saves as you like, and carry on from the start screen.
+- **Your park saves itself.** Keep as many named saves as you like, and take a park to another computer
+  as a file.
 - **Field guide and quiz** covering every animal and plant in the game.
 - **Day and night**, weather, wet and dry seasons, and sound generated entirely in code.
 
@@ -323,8 +324,10 @@ When a saved park exists, the game opens with a start screen: continue, pick ano
 game keeps one autosave for this park and one for the park you played before it. Named saves (<kbd>L</kbd>) stay until
 you delete them.
 
-Saves live in your browser, on this computer and at this address. Clearing the browser's site data deletes them, and
-there is no export to a file.
+Saves live in your browser, on this computer and at this address, and clearing the browser's site data deletes them. To
+keep a copy or play on another computer, press <kbd>L</kbd> and choose **Export** next to a save. You get a file of about
+2 MB, such as `Serengeti-Ridge-day-13.safari`. On the other computer, choose **Import from file** in the same panel, then
+load the park. An import is always added as a new save and never replaces one.
 
 | | |
 |---|---|
@@ -466,11 +469,13 @@ SimSafari/
 | `node tools/guide-animals.test.mjs` | Field guide animal tests (124) |
 | `node tools/guide-ui.test.mjs` | Field guide and quiz tests (61) |
 | `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available. Needs the dev server running |
+| `node tools/save-file.test.mjs` | Park file tests (20) |
+| `node tools/export-path.mjs` | Exports a park and imports it in a fresh browser. Needs the dev server running |
 | `node tools/save-path.mjs` | Saves, loads and continues the real game, and checks that nothing is lost. Needs the dev server running |
 | `node tools/player-path.mjs` | Plays the real game with mouse and keyboard and checks the results. Needs the dev server running |
 | `npm run shot -- --module terrain --preset overview` | Screenshot of one module. Needs the dev server running |
 
-The last three need a browser: run `npx playwright install chromium` once.
+The ones that play the game need a browser: run `npx playwright install chromium` once.
 
 Every module also has a showcase you can open on its own, for example
 `http://127.0.0.1:5173/?module=animals&preset=overview`.
@@ -479,7 +484,6 @@ Lint, build and the simulation tests run on every pull request.
 
 ## Known limitations
 
-- **Saves stay in one browser.** They cannot be exported or moved to another computer.
 - **Only tested in Chromium** (the engine of Chrome and Edge). Firefox and Safari are untested; reports are welcome.
 - **Desktop only.** There is no touch or small-screen layout.
 - **Frame rate hasn't been measured across graphics cards.** Reports are very welcome.

@@ -227,8 +227,9 @@ export default {
   save: () => (s ? { parkName: s.parkName, reputation: s.reputation, popHistory: s.popHistory, lastReport: s.lastReport, speedMult: s.speedMult, autoReport: s.settings.autoReport } : null),
   restore(data) {
     if (!parts || !data) return;
-    const { autoReport, ...rest } = data;
-    Object.assign(s, rest); s.settings.autoReport = autoReport;
+    // by name: a park can come from a file, and must not reach the rest of `s`
+    for (const k of ['parkName', 'reputation', 'popHistory', 'lastReport', 'speedMult']) if (data[k] !== undefined) s[k] = data[k];
+    s.settings.autoReport = !!data.autoReport;
     // parks saved before 2026-12-25 hold a speed that was 20 times too fast
     if (!ctx.world.time.paused) ctx.app.setSpeed(BASE_SPEED * s.speedMult);
     api.refresh();

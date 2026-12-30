@@ -214,7 +214,8 @@ export class Simulation {
   /** Continue from saveState(): the next days run exactly as they would have without the interruption. */
   restoreState(s) {
     const w = this.world;
-    Object.assign(this, s.fields);
+    // a park can come from a file: its values never replace a method or a link to the rest of the game
+    for (const k of Object.keys(s.fields)) if (!NOT_SAVED.has(k) && typeof this[k] !== 'function') this[k] = s.fields[k];
     this.rng.setState(s.rng);
     this.veg.restoreState(s.veg); this._food.clear();
     this.mission.restoreState(s.mission); this.locusts.restoreState(s.locusts);
