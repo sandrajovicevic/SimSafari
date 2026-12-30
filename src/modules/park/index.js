@@ -128,6 +128,7 @@ export default {
     const eco = ctx.world.economy;
     for (let i = rebuilds.length - 1; i >= 0; i--) {
       const r = rebuilds[i];
+      if (!buildings.get(r.id)) { rebuilds.splice(i, 1); continue; } // sold or demolished while burnt: nothing to rebuild
       if (ctx.world.time.day < r.at) continue;
       if (eco.cash < r.cost) continue; // cannot afford it yet: stays burnt, retried daily
       sim.spend(r.cost, 'rebuild');

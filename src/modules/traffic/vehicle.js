@@ -102,6 +102,21 @@ export function planRouteTo(graph, v, targetNode) {
   return true;
 }
 
+/** Route to a point { edge, s } on a road, over the nearer of that road's two ends. */
+export function planRouteToPoint(graph, v, p) {
+  const e = getEdge(graph, p.edge), cur = getEdge(graph, v.edge);
+  if (!e || !cur) return false;
+  v._routeIdx = 0;
+  if (v.edge === p.edge && (v._forward ? v.s <= p.s : v.s >= p.s)) { v._route = []; return true; } // straight ahead
+  const here = v._forward ? cur.b : cur.a;
+  const ra = routeBetween(graph, here, e.a), rb = routeBetween(graph, here, e.b);
+  if (!ra && !rb) { v._route = []; return false; }
+  const viaA = !rb || (!!ra && ra.length + p.s <= rb.length + e.length - p.s);
+  v._route = planSteps(graph, viaA ? ra : rb);
+  v._route.push({ edgeId: e.id, forward: viaA });
+  return true;
+}
+
 function planRandomRoute(graph, v) {
   const here = v._forward ? getEdge(graph, v.edge)?.b : getEdge(graph, v.edge)?.a;
   if (!here) return;

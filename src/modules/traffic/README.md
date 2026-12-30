@@ -17,7 +17,8 @@ kick up dust, and run synthesised engines through `audio`. Owns `world.vehicles`
   missing (`graphBackend()` reports which one is live).
 * `pool.js` — ambient vehicle pool maintained toward `setDensity(n)`.
 * `tours.js` — tour vehicles: a stop list of graph nodes, sight-stops near animals (20–60 s) that
-  emit `visitor:sighting`.
+  emit `visitor:sighting`. Also the way home, and what happens to trucks whose road changes under them (`repairRoutes`).
+* `dispatch.js` — keeps tours leaving the gate, see "Tours" below.
 * Speeds follow the road kind (dirt 25 / gravel 40 / paved 60 km/h) scaled by the vehicle's
   `speedMul`; traffic keeps to the left (`roads.getLanes`).
 
@@ -43,14 +44,39 @@ graphBackend() → 'roads' | 'fallback'
 |---|---|---|
 | `vehicle:spawned` | emits | `{id}` |
 | `vehicle:despawned` | emits | `{id}` |
+| `road:removed` | consumes | routes are checked before the next frame's driving |
 | `sim:day` | consumes | starts a new day of road-use counts |
 | `visitor:sighting` | emits | `{species, vehicleId, distance}` (tours only; feeds `simulation`) |
 | `audio:play` / `engine()` | emits | dust puffs via `effects.spawnDust`, engine loops via `audio` |
 
 ## Modules consumed (all optional, all null-checked)
 
-`roads` (the graph — without it the fallback loop appears), `animals` (sighting stops), `effects`
+`roads` (the graph — without it the fallback loop appears), `simulation` (is the park bankrupt; `world.visitors.inPark`), `animals` (sighting stops), `effects`
 (dust), `audio` (engines).
+
+## Tours
+
+The opening park starts four tours itself (`park/build.js`). Everything after that, and every park a player builds, comes
+from `dispatch.js` (2026-12-30; before it the four trucks came home and the roads stayed empty for good).
+
+* **When:** 7:00–16:00 (simulation's gate hours), while visitors are in the park, the park is not bankrupt and the clock runs.
+  A tour under way at closing time finishes, with its headlights on.
+* **How many:** one truck per 20 visitors in the park, at most 8, the opening four included. Trucks are instanced, so more of
+  them cost triangles, not draw calls.
+* **Spacing:** 12–30 real seconds between departures, at every game speed, because trucks drive in real seconds. At 10× a day
+  is 48 s and a tour lasts longer than that, so the same trucks stay out for days and only those that came home are replaced.
+* **From where:** any working `gate` building with a road in reach of its building rule; the truck starts at, and returns to,
+  the road's nearest point. A burnt or demolished gate sends nothing; its trucks go to another gate, or to the node they
+  started from.
+* **Where to:** one or two stops: always a habitat if a reachable road passes one, then habitats, hides, towers and lodges;
+  with none of those, the ends and junctions of the roads. Nothing leaves if no stop is at least 40 m from the gate.
+* **Roads that change:** a truck whose road was split, or bulldozed within 8 m of another, moves onto the other road; one whose
+  route was cut plans again; one left without a road, or with no way anywhere, is taken away (`vehicle:despawned`).
+* Showcases keep the vehicles they stage: nothing is dispatched there.
+* Saved: the time to the next departure, the dispatcher's rng and each truck's tour. An older save starts a fresh dispatcher.
+
+While the game is paused (`world.time.paused`) every vehicle stands still and nothing is sighted. A script that pumps
+`update()` on a page opened with `speed=0` must clear `paused` first; with `speed` still 0 no new tours leave.
 
 ## Presets
 
@@ -101,8 +127,13 @@ and tools' road-use overlay.
   framing is a legitimate presentation flaw, not a rendering bug; a closer default or a labelled
   inset would fix it. Not yet changed.
 * Ambient vehicles never sight-stop (only tours do), appear and vanish at random points on the roads, and run no schedules.
-  Nothing in the game calls `setDensity()`, so the live park has none: its only vehicles are the demo's four tours, and each
-  of those despawns for good when it gets back to the gate (`tours.js` `stepTours`).
+  Nothing in the game calls `setDensity()`, so the live park has none: its only vehicles are the tours.
+* Tours appear and vanish at the gate's point on the road, turn round on the spot at the end of a road, and drive past a hide
+  or lodge without stopping.
+* **Real sightings make visitors less satisfied, not more.** `simulation` averages its own expected chance of seeing a species
+  with (sightings × 4 ÷ arrivals), which for the 4–20 sightings a day the trucks make is nearly always lower. Opening park,
+  seed 1, the same 30 days with the sightings of measured tours fed in and without (2026-12-30): satisfaction 0.62–0.63 instead of
+  0.65, income −6 %. The change belongs in `simulation/sim.js` `_visitorsEndDay`.
 * No boarding animation, and no individual visitors entering or leaving buildings. On a sighting the guests turn as whole
   figures toward the animal (`vehicle.js` `poseVehicle`), not their heads alone.
 * Several draw calls per vehicle when kinds do not share pools: each kind and colour is a body of 4 materials, plus 6 shared

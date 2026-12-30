@@ -7,14 +7,17 @@ import { KIND_IDS, KINDS } from './kinds.js';
 import { VehicleKit } from './VehicleKit.js';
 import { loadVehicleModels } from './models.js';
 import { resolveGraph, disposeFallback, getEdge, getNode, edgesOf } from './graph.js';
-import { createVehicle, updateVehicle } from './vehicle.js';
-import { startTour as startTourImpl, stepTours } from './tours.js';
+import { createVehicle, updateVehicle, poseVehicle } from './vehicle.js';
+import { startTour as startTourImpl, stepTours, repairRoutes } from './tours.js';
+import { stepDispatch } from './dispatch.js';
 import { presets, stage } from './showcase.js';
 
 let ctx = null, group = null, kit = null, graph = null, densityRng = null;
 const vehicles = new Map();     // id -> vehicle record (also the world.vehicles value)
 let vehicleArr = [];            // kept in sync with `vehicles`, iterated per-frame (no per-frame alloc)
 let density = 0;                // ambient (non-tour) vehicle target count, set via api.setDensity
+let offRoads = null, roadsCut = false;  // a road was removed or split since the last frame
+const dispatcher = { rng: null, wait: 0 }; // sends tours from the gate, see dispatch.js
 const DUST_COOLDOWN = 0.16;
 
 // night headlight spotlights — at most 2, reused, only lit for the 2 vehicles nearest the camera
@@ -49,6 +52,15 @@ function countEdge(v) {
   if (v._countedEdge === v.edge) return;
   v._countedEdge = v.edge;
   useToday.set(v.edge, (useToday.get(v.edge) || 0) + 1);
+}
+
+/** Paused: trucks wait with the engine idling, but still sit on ground the player reshapes meanwhile. */
+function standStill(audioApi) {
+  for (let i = 0; i < vehicleArr.length; i++) {
+    const v = vehicleArr[i];
+    poseVehicle(ctx, kit, graph, v);
+    if (audioApi) { v._audio.x = v.x; v._audio.z = v.z; v._audio.rpm = 700; v._audio.load = 0.15; audioApi.engine(v.id, v._audio); }
+  }
 }
 
 function pickAmbientKind(rng) {
@@ -183,7 +195,9 @@ export default {
     group = new THREE.Group(); group.name = 'traffic';
     ctx.scene.add(group);
     offDay = ctx.events.on('sim:day', () => { useYesterday = useToday; useToday = new Map(); });
+    offRoads = ctx.events.on('road:removed', () => { roadsCut = true; });
     densityRng = ctx.rng.fork('density');
+    dispatcher.rng = ctx.rng.fork('tours'); dispatcher.wait = 0;
     try {
       let models = null;
       try { models = await loadVehicleModels(ctx, KIND_IDS); } catch (err) { ctx.log.warn('[traffic] vehicle models unavailable; procedural bodies kept', err); }
@@ -196,6 +210,7 @@ export default {
 
   save: () => ({
     density, densityRng: densityRng.getState(), useToday, useYesterday,
+    dispatch: { wait: dispatcher.wait, rng: dispatcher.rng.getState() },
     vehicles: vehicleArr.map((v) => {
       const plain = {};
       for (const k in v) if (k !== '_seq' && (v[k] === null || typeof v[k] !== 'object')) plain[k] = v[k];
@@ -216,15 +231,23 @@ export default {
     }
     density = data.density; densityRng.setState(data.densityRng);
     useToday = data.useToday; useYesterday = data.useYesterday;
+    // saves from before 2026-12-30 have no dispatcher: it starts fresh and refills a park whose trucks were gone
+    if (data.dispatch) { dispatcher.wait = data.dispatch.wait; dispatcher.rng.setState(data.dispatch.rng); }
+    roadsCut = true;   // and may hold trucks whose route was cut
   },
 
   update(dt, t) {
     void t;
     if (!ctx || !kit || !graph) return;
     if (dt > 0.1) dt = 0.1;
+    if (roadsCut) { roadsCut = false; repairRoutes(ctx, graph, vehicleArr, mgr); }
     const audioApi = ctx.modules.get('audio');
-    for (let i = 0; i < vehicleArr.length; i++) { updateVehicle(ctx, kit, graph, vehicleArr[i], vehicleArr, dt, DUST_COOLDOWN, audioApi); countEdge(vehicleArr[i]); }
-    stepTours(ctx, graph, vehicleArr, mgr, dt);
+    if (ctx.world.time.paused) standStill(audioApi);
+    else {
+      for (let i = 0; i < vehicleArr.length; i++) { updateVehicle(ctx, kit, graph, vehicleArr[i], vehicleArr, dt, DUST_COOLDOWN, audioApi); countEdge(vehicleArr[i]); }
+      stepTours(ctx, graph, vehicleArr, mgr, dt);
+    }
+    if (!ctx.isShowcase) stepDispatch(ctx, kit, graph, mgr, vehicleArr, dispatcher, dt); // a staged scene keeps its own vehicles
     const night = nightFactor(ctx.world.time.hour);
     kit.setHeadlightIntensity(night * 2.2);
     kit.setTaillightIntensity(night);
@@ -235,7 +258,7 @@ export default {
 
   dispose() {
     clearAll();
-    offDay?.(); offDay = null; useToday = new Map(); useYesterday = new Map();
+    offDay?.(); offDay = null; offRoads?.(); offRoads = null; roadsCut = false; useToday = new Map(); useYesterday = new Map();
     kit?.dispose();
     spotA?.removeFromParent(); spotB?.removeFromParent();
     spotA = null; spotB = null; spotTargetA = null; spotTargetB = null;
