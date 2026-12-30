@@ -363,7 +363,9 @@ export const CSS = `
 .sf .gameover .panel { width: 480px; padding: 24px; text-align: center; }
 .sf .gameover h2 { margin: 0 0 8px; font-size: 22px; }
 /* ---------- objectives panel (Wave P3) ---------- */
-.sf .sv-new { display: flex; gap: 8px; }
+.sf .sv-top { display: flex; gap: 20px; }
+.sf .sv-top .btn { height: 32px; }
+.sf .sv-new { flex: 1; display: flex; gap: 8px; }
 .sf .sv-new input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: rgba(0,0,0,0.3); border: 1px solid var(--line); border-radius: 7px; padding: 0 11px; height: 32px; }
 .sf .sv-new input:focus { outline: none; border-color: var(--accent); }
 .sf .sv .low { color: var(--bad); }
