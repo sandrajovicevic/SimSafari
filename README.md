@@ -465,7 +465,7 @@ SimSafari/
 | `npm run dev` | Development server with live reload |
 | `npm run build` | Production build in `dist/` |
 | `npm run lint` | Project rules, such as no unseeded randomness and no cross-module imports |
-| `node src/modules/simulation/test.mjs` | Simulation tests (275) |
+| `node src/modules/simulation/test.mjs` | Simulation tests (311) |
 | `node tools/guide-animals.test.mjs` | Field guide animal tests (124) |
 | `node tools/guide-ui.test.mjs` | Field guide and quiz tests (61) |
 | `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available. Needs the dev server running |
