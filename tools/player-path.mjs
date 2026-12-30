@@ -170,7 +170,7 @@ for (const [name, mode] of [['Habitat quality', 'habitat'], ['Happiness heat', '
   check(`${name} overlay draws something`, seen > 50, `${seen} points`);
   await ev(() => window.__SIM__.lookAt(-90, 40, 420, 55, 20)); await shot('overlay-' + mode);
 }
-await ev(() => { const t = window.__SIM__.app.registry.modules.get('traffic').def; for (let i = 0; i < 6000; i++) t.update(0.05, i * 0.05); });
+await ev(() => { const t = window.__SIM__.app.registry.modules.get('traffic').def; const T = window.__SIM__.world.time; T.paused = false; for (let i = 0; i < 6000; i++) t.update(0.05, i * 0.05); T.paused = true; });
 await card(/Road usage/).click();
 const roads = await ev(() => { const o = window.__SIM__.app.scene.getObjectByName('tools-road-use-overlay'), a = o.geometry.attributes.color?.array || []; const s = new Set(); for (let i = 0; i < a.length; i += 3) s.add(a[i].toFixed(2)); return { on: o.visible, points: a.length / 3, shades: s.size }; });
 check('Road usage overlay colours busy and quiet roads differently', roads.on && roads.points > 50 && roads.shades > 1, JSON.stringify(roads));

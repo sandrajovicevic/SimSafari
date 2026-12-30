@@ -167,6 +167,7 @@ async function scenarioSightings(browser) {
       let n = 0;
       const onSight = () => { n++; };
       window.__SIM__.events.on('visitor:sighting', onSight);
+      window.__SIM__.world.time.paused = false; // trucks stand still while paused; speed stays 0, so the clock does too
       const dt = 0.05;
       const steps = Math.round(seconds / dt);
       for (let i = 0; i < steps; i++) {
@@ -174,6 +175,7 @@ async function scenarioSightings(browser) {
         traffic.update(dt, i * dt);
         if (i % 2000 === 0) await new Promise((r) => setTimeout(r));
       }
+      window.__SIM__.world.time.paused = true;
       window.__SIM__.events.off('visitor:sighting', onSight);
       return n;
     };

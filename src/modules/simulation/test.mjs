@@ -1423,6 +1423,14 @@ console.log('\nmanagement and buildings');
   assert(!said.some((t) => /gate/.test(t)), 'gate: an empty map says nothing');
 }
 
+{ // sightings made by real trucks may raise what visitors see, never lower it
+  // (first day only: later, happier visitors bring more visitors, and those a little more crowding)
+  const day1 = (n) => { const s = makeSim(5, {}, n ? { takeSightings: () => new Map([['zebra', n], ['lion', n]]) } : {}); s.sim.runDays(1); return s.sim.reports[0]; };
+  const none = day1(0), few = day1(1), many = day1(200);
+  assert(few.satisfaction >= none.satisfaction && many.satisfaction >= few.satisfaction && few.visitors === none.visitors,
+    `trucks that find animals do not lower satisfaction (${none.satisfaction} without, ${few.satisfaction} with a few, ${many.satisfaction} with many)`);
+}
+
 // ---------------------------------------------------------------- saved games
 { // a park continued from a save must play out exactly like the same park never interrupted
   const story = (s) => {

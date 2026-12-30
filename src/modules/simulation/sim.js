@@ -1059,7 +1059,9 @@ export class Simulation {
     for (const s in bySpecies) {
       const sp = this.species(s);
       let p = 1 - Math.exp(-bySpecies[s] * sp.visibility * (1 - 0.5 * sp.nocturnal) * CONST.sightingK);
-      if (realTotal > 0 && real.has(s)) p = 0.5 * p + 0.5 * clamp01(real.get(s) * CONST.groupSize / Math.max(CONST.groupSize, arrivals));
+      // an animal a truck stopped for can only help: averaged in, a handful of sightings among hundreds of visitors
+      // pulled the expectation down, and trucks on the road cost the park 6 % of its income
+      if (realTotal > 0 && real.has(s)) p = Math.max(p, 0.5 * p + 0.5 * clamp01(real.get(s) * CONST.groupSize / Math.max(CONST.groupSize, arrivals)));
       P.set(s, p);
     }
     this.expectedSightings = P;
