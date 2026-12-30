@@ -4,7 +4,7 @@ import { BIOME } from '../../core/World.js';
 import { presets, stage } from './showcase.js';
 import { buildLayerArrays, buildWaterNormal, buildDetailNormals, applyPhotoLayers } from './textures.js';
 import { generateSavannah, classifyRange, classifyAll, packControl, packControlRect, sampleMoisture, BIOME_NAMES, normalAt } from './generate.js';
-import { buildChunks, refreshChunk, refreshChunkRect, chunkAt } from './mesh.js';
+import { buildChunks, buildRim, updateSurface, refreshChunk, refreshChunkRect, chunkAt } from './mesh.js';
 import { createTerrainMaterial, createControlTextures, createHeightTexture, updateHeightTexture, updateHeightTextureRect } from './material.js';
 import { buildWaterGeometry, createWaterMaterial, updateWaterSky } from './water.js';
 import { buildApronGeometry, createApronMaterial } from './apron.js';
@@ -12,6 +12,8 @@ import { buildApronGeometry, createApronMaterial } from './apron.js';
 const CHUNKS = 4;
 // frames without a near-water edit before the (whole-map) water mesh is rebuilt
 const WATER_SETTLE_FRAMES = 6;
+// frames after a road or building change before the drawn cliff is checked against the new occupancy (roads rebuilds 0.4 s later)
+const BUILT_SETTLE_FRAMES = 40;
 const _n = [0, 0, 0];
 
 const S = {
@@ -20,6 +22,8 @@ const S = {
   gen: null, ctlBytes: null, generated: false, textureSize: 1024,
   waterDirty: false, waterQuiet: 0,
   burnTex: null, burnVersionSeen: -1,
+  before: null,
+  rim: null, surf: null, builtDirty: false, builtQuiet: 0,   // drawn heights: world heights with the cliff spires cut (mesh.js)
 };
 
 function log(...a) { S.ctx?.log?.info?.(...a); }
@@ -98,11 +102,13 @@ function uploadControl(rect) {
   const world = S.ctx.world;
   const C = S.control;
   if (rect) {
-    const res = world.terrain.res;
-    // packControlRect pads by one sample (blur kernel); upload the same padded rows
-    const ix0 = Math.max(0, rect.ix0 - 1), iz0 = Math.max(0, rect.iz0 - 1), ix1 = Math.min(res - 1, rect.ix1 + 1), iz1 = Math.min(res - 1, rect.iz1 + 1);
-    packControlRect(world, S.gen, S.ctx.noise, S.ctlBytes.ctl0, S.ctlBytes.ctl1, S.ctlBytes.aux, rect.ix0, rect.iz0, rect.ix1, rect.iz1);
-    markRows(C.tCtl0, ix0, iz0, ix1, iz1); markRows(C.tCtl1, ix0, iz0, ix1, iz1); markRows(C.tAux, ix0, iz0, ix1, iz1);
+    // packControlRect pads by one sample (blur kernel); upload the same padded columns, and only the rows
+    // whose bytes changed: most brush frames change no biome at all, and a control texture upload also
+    // rebuilds its mip chain
+    const { ctl, aux } = packControlRect(world, S.gen, S.ctlBytes.ctl0, S.ctlBytes.ctl1, S.ctlBytes.aux, rect.ix0, rect.iz0, rect.ix1, rect.iz1);
+    const ix0 = Math.max(0, rect.ix0 - 1), ix1 = Math.min(world.terrain.res - 1, rect.ix1 + 1);
+    if (ctl.iz1 >= ctl.iz0) { markRows(C.tCtl0, ix0, ctl.iz0, ix1, ctl.iz1); markRows(C.tCtl1, ix0, ctl.iz0, ix1, ctl.iz1); }
+    if (aux.iz1 >= aux.iz0) markRows(C.tAux, ix0, aux.iz0, ix1, aux.iz1);
     return;
   }
   packControl(world, S.gen, S.ctx.noise, S.ctlBytes.ctl0, S.ctlBytes.ctl1, S.ctlBytes.aux);
@@ -123,10 +129,13 @@ function generate({ preset = 'savannah', seed } = {}) {
   uploadControl();
   if (!S.heightTex) S.heightTex = createHeightTexture(world); else updateHeightTexture(world, S.heightTex);
   if (!S.material) S.material = createTerrainMaterial(ctx, S.layers, S.control, S.detail);
+  S.rim = buildRim(S.gen.cliffMask, world.terrain.res);
+  if (!S.surf) S.surf = new Float32Array(world.terrain.heights.length);
+  updateSurface(world, S.rim, S.surf, 0, 0, world.terrain.res - 1, world.terrain.res - 1);
   if (!S.chunks.length) {
-    S.chunks = buildChunks(world, S.material, { chunksPerSide: CHUNKS });
+    S.chunks = buildChunks(world, S.surf, S.material, { chunksPerSide: CHUNKS });
     for (const c of S.chunks) S.group.add(c.mesh);
-  } else for (const c of S.chunks) refreshChunk(world, c);
+  } else for (const c of S.chunks) refreshChunk(world, S.surf, c);
   if (!S.waterMat) S.waterMat = createWaterMaterial(ctx, S.heightTex, S.waterNormal);
   rebuildWater();
   rebuildApron();
@@ -157,18 +166,50 @@ function forRadius(x, z, r, fn) {
   return { ix0, ix1, iz0, iz1 };
 }
 
+/**
+ * world.updateHeightStats() without its scan of all 263 000 samples on every brush frame: the extremes only
+ * need a new search when the sample that held one was edited away from it. `ix0..iz1` must cover every height
+ * written since the last call; a height version we did not set ourselves means someone else rescanned.
+ */
+const STAT = { version: -1, lo: 0, hi: 0, min: 0, max: 0 };
+function updateStats(ix0, iz0, ix1, iz1) {
+  const T = S.ctx.world.terrain, H = T.heights, res = T.res;
+  let lo = STAT.lo, hi = STAT.hi;
+  if (STAT.version === T.version && T.minHeight === STAT.min && T.maxHeight === STAT.max) {
+    for (let iz = iz0; iz <= iz1; iz++) for (let i = iz * res + ix0, e = iz * res + ix1; i <= e; i++) { const h = H[i]; if (h < H[lo]) lo = i; if (h > H[hi]) hi = i; }
+    if (H[lo] <= T.minHeight && H[hi] >= T.maxHeight) { commitStats(lo, hi); return; }
+  }
+  lo = hi = 0;
+  for (let i = 1; i < H.length; i++) { const h = H[i]; if (h < H[lo]) lo = i; if (h > H[hi]) hi = i; }
+  commitStats(lo, hi);
+}
+function commitStats(lo, hi) {
+  const T = S.ctx.world.terrain;
+  STAT.lo = lo; STAT.hi = hi; STAT.min = T.minHeight = T.heights[lo]; STAT.max = T.maxHeight = T.heights[hi];
+  STAT.version = ++T.version;
+}
+
+/** Redraw the ground of a sample rect. On the cliff an edit also moves the smoothed samples around it. */
+function refreshMesh(ix0, iz0, ix1, iz1) {
+  const world = S.ctx.world, last = world.terrain.res - 1;
+  const d = updateSurface(world, S.rim, S.surf, Math.max(0, ix0 - 3), Math.max(0, iz0 - 3), Math.min(last, ix1 + 3), Math.min(last, iz1 + 3));
+  if (d.ix1 < d.ix0) return;
+  // one more than the change: refreshChunkRect grows by 1 for the normals, and a chunk border belongs to both chunks
+  for (const c of S.chunks) if (!(c.ix1 < d.ix0 - 1 || c.ix0 > d.ix1 + 1 || c.iz1 < d.iz0 - 1 || c.iz0 > d.iz1 + 1)) refreshChunkRect(world, S.surf, c, d.ix0, d.iz0, d.ix1, d.iz1);
+}
+
 function afterEdit(rect, { heights = true } = {}) {
   const world = S.ctx.world, T = world.terrain, cell = T.cell, half = world.half;
   const pad = 2;
   const ix0 = rect.ix0 - pad, ix1 = rect.ix1 + pad, iz0 = rect.iz0 - pad, iz1 = rect.iz1 + pad;
   if (heights) {
-    world.updateHeightStats();
     // rect-limited: re-encode + upload only the edited rows of the height texture and the chunks' vertex
     // buffers (was: the whole 513² texture and every overlapping chunk's full buffers, every edit)
     const res = T.res, cx0 = Math.max(0, ix0), cz0 = Math.max(0, iz0), cx1 = Math.min(res - 1, ix1), cz1 = Math.min(res - 1, iz1);
+    updateStats(cx0, cz0, cx1, cz1);
     updateHeightTextureRect(world, S.heightTex, cx0, cz0, cx1, cz1);
     markRows(S.heightTex, cx0, cz0, cx1, cz1);
-    for (const c of S.chunks) if (!(c.ix1 < ix0 || c.ix0 > ix1 || c.iz1 < iz0 || c.iz0 > iz1)) refreshChunkRect(world, c, cx0, cz0, cx1, cz1);
+    refreshMesh(ix0, iz0, ix1, iz1);
     // wetness / slope may have changed → reclassify (painted samples are preserved)
     classifyRange(world, S.gen, ix0, iz0, ix1, iz1);
     // rebuild water if the edited region is anywhere near a water level
@@ -207,6 +248,14 @@ const api = {
   /** Half-float R16F DataTexture of world.terrain.heights (513²), updated on every edit. */
   getHeightTexture() { return S.heightTex; },
   getMaterial() { return S.material; },
+  /** Height of the drawn ground at (x,z): world.getHeight() except on cliff rims, where spires are cut (mesh.js). */
+  getSurfaceHeight(x, z) {
+    const w = S.ctx.world, T = w.terrain, res = T.res, V = S.surf;
+    if (!V) return w.getHeight(x, z);
+    const fx = Math.min(res - 1.001, Math.max(0, (x + w.half) / T.cell)), fz = Math.min(res - 1.001, Math.max(0, (z + w.half) / T.cell));
+    const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i = iz * res + ix;
+    return (V[i] * (1 - u) + V[i + 1] * u) * (1 - v) + (V[i + res] * (1 - u) + V[i + res + 1] * u) * v;
+  },
 
   raise(x, z, r, amount) {
     const H = S.ctx.world.terrain.heights;
@@ -234,7 +283,11 @@ const api = {
   },
   smooth(x, z, r, strength = 1) {
     const T = S.ctx.world.terrain, H = T.heights, res = T.res;
-    const src = Float32Array.from(H);
+    // the kernel must read the ground as it was before this pass: copy the brush area, not the whole map
+    const src = (S.before ||= new Float32Array(H.length)), a = sampleRect(x, z, r);
+    for (let iz = Math.max(0, a.iz0 - 1); iz <= Math.min(res - 1, a.iz1 + 1); iz++) {
+      for (let i = iz * res + Math.max(0, a.ix0 - 1), e = iz * res + Math.min(res - 1, a.ix1 + 1); i <= e; i++) src[i] = H[i];
+    }
     const rect = forRadius(x, z, r, (i, ix, iz, f) => {
       const xl = ix > 0 ? ix - 1 : ix, xr = ix < res - 1 ? ix + 1 : ix, zd = iz > 0 ? iz - 1 : iz, zu = iz < res - 1 ? iz + 1 : iz;
       const avg = (src[i] * 4 + src[iz * res + xl] + src[iz * res + xr] + src[zd * res + ix] + src[zu * res + ix]
@@ -308,6 +361,7 @@ export default {
         if (photo.length) log(`[terrain] photo layers: ${photo.join(', ')}`);
       } catch (err) { ctx.log.warn('[terrain] photo layers failed; procedural layers kept', err); }
     }
+    for (const ev of ['road:changed', 'building:placed', 'building:removed']) ctx.events.on(ev, () => { S.builtDirty = true; S.builtQuiet = 0; });
     try { generate(); } catch (err) { ctx.log.error('[terrain] generation failed', err); }
   },
 
@@ -320,12 +374,14 @@ export default {
     T.heights.set(data.heights); T.biome.set(data.biome); S.gen.painted.set(data.painted);
     world.updateHeightStats();
     updateHeightTexture(world, S.heightTex); uploadControl();
-    for (const c of S.chunks) refreshChunk(world, c);
+    updateSurface(world, S.rim, S.surf, 0, 0, T.res - 1, T.res - 1); S.builtDirty = true; S.builtQuiet = 0;   // roads and buildings come back after us
+    for (const c of S.chunks) refreshChunk(world, S.surf, c);
     rebuildWater(); rebuildApron(); S.waterDirty = false;
     S.ctx.events.emit('terrain:modified', { x0: -world.half, z0: -world.half, x1: world.half, z1: world.half });
   },
 
   update(dt, t) {
+    if (S.builtDirty && ++S.builtQuiet >= BUILT_SETTLE_FRAMES) { S.builtDirty = false; if (S.surf) refreshMesh(0, 0, S.ctx.world.terrain.res, S.ctx.world.terrain.res); }
     if (S.waterDirty && ++S.waterQuiet >= WATER_SETTLE_FRAMES) { S.waterDirty = false; rebuildWater(); }
     if (S.waterMat) updateWaterSky(S.waterMat, S.ctx.world, S.ctx.renderer);
     // Wave P2 fire: push the simulation's scorch grid into the terrain's burn texture whenever the
@@ -370,7 +426,7 @@ export default {
     S.ctx?.textures.dispose('terrain:waterNormal'); S.waterNormal = null;
     S.detail?.dispose(); S.detail = null;
     S.group?.removeFromParent(); S.group = null;
-    S.gen = null; S.ctlBytes = null; S.generated = false;
+    S.gen = null; S.ctlBytes = null; S.before = null; S.generated = false;
   },
 
   showcase: { presets, stage },
