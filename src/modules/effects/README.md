@@ -28,14 +28,14 @@ numbers off a screenshot.
 | `setBloom` | `({threshold, knee})` | linear-HDR threshold/knee for the prefilter. |
 | `setAmbientDust` | `(d)` | 0..1 density, or `-1` for automatic (peaks at golden hour, dry, calm). |
 | `spawnDust` | `(x, z, amount=1, dir=null)` | ground-level dust puff; `amount≈1` per wheel/hoof; `dir` optional `{x,z}` travel direction. |
-| `emitter` | `(kind, opts) → handle \| null` | `kind` ∈ `'dust'\|'smoke'\|'splash'`. `opts`: `{x,y,z,dir,rate,speed,spread,size,sizeJitter,life,lifeJitter}`. Handle: `{set(opts), setPosition(x,y,z), burst(n), stop(), dispose()}`. `null` when the 64-emitter pool is exhausted. |
+| `emitter` | `(kind, opts) → handle \| null` | `kind` ∈ `'dust'\|'smoke'\|'splash'\|'fire'\|'firesmoke'\|'locust'`. `opts`: `{x,y,z,dir,rate,speed,spread,size,sizeJitter,life,lifeJitter}`. Handle: `{set(opts), setPosition(x,y,z), burst(n), stop(), dispose()}`. `null` when the 64-emitter pool is exhausted. |
 | `getComposer` | `() → EffectComposer \| null` | escape hatch for debugging. |
 | `getParticles` | `() → Particles \| null` | |
 | `getSun` | `() → {dir, color, up}` | sun state the module derived this frame (from `environment` if present, else its own fallback). |
 | `measure` | `() → {direct, pipeline, extra, msaa, quality, failed}` | renders the current frame once directly and once through the full chain and diffs `renderer.info.render.calls` — the ground truth for "what does the pipeline actually cost". |
-| `stats` | `() → {quality, enabled, failed, msaa, haze, ambientDust, particles}` | |
+| `stats` | `() → {quality, enabled, failed, msaa, haze, ambientDust, particles, fire}` | |
 
-Consumes `core:resize` (resizes the composer + render targets). Emits nothing. No cross-module writes.
+Consumes `core:resize` (resizes the composer + render targets) and `view:cut` (drops the TAA history). Emits nothing. No cross-module writes.
 
 ## Pass order (`quality=high`)
 
@@ -449,31 +449,19 @@ this yard.
 ## Known gaps (honest)
 
 * **Effects' own showcase test-yard costs far more draw calls (157-197) than the pipeline it exists to
-  showcase (12, exactly at budget)** — see Measured cost above. Not fixed this round because it's
+  showcase (15 at `quality=high`)** — see Measured cost above. Not fixed this round because it's
   showcase-authoring cost, not module runtime cost, and reducing it (more instancing on the spheres/
   rocks) would not change the number the module is actually scored against.
 * **Heat haze cannot be verified visually from a single static screenshot** — it's a small (~3 px),
   time-animated distortion. Verified numerically instead (`getHazeStrength() = 0.875` at the `heat`
   preset). A short video/GIF capture would be needed for a real visual check; the screenshot tool only
   takes stills.
-* **Horizon hard dark band and warm-cast sky** visible in `heat`/`night` are `environment`'s issue
-  (already flagged there in `docs/STATUS.json` as "major, not yet independently re-checked"), reproduced
-  here but out of scope for this folder — not fixed.
 * **Grain (0.02 amplitude) and SMAA were not independently visually isolated** this round — grain is
-  sub-pixel at 960×540 screenshot size, and the default AA at every tier is FXAA (SMAA is implemented
-  and reachable via `setAA('smaa')` but not exercised by any shipped preset).
-* **`UnrealBloomPass` mode (`setBloomMode('unreal')`) — observed 2026-12-19** (V2 part 2b): captured at
-  `effects/overview` 17.5 h (212 draws) and `effects/night` (221 draws). Wider, softer sun halo than the
-  mip chain by day; lamp blooms compose cleanly at night — no smearing or halos, 0 errors on both.
-  'mip' stays the default; the "implemented but never observed" gap is closed.
-* **Pipeline is 14 extra draws, 2 over the original ≤12 spec** — spent on the round bloom kernel.
-* **`toneMapped: false` through the pipeline — fixed 2026-12-19** (V2 part 2a, section below): three
-  only tone-maps material shaders when rendering to the CANVAS, so through this chain the per-material
-  flag is inert and `OutputPass` ACES's everything with `exposure/0.6` — at night the tools ring cursor's
-  authored mint read 251/255/252. Overlay materials now cancel the full ACES input scale
-  (`Materials.withToneMapEscape`). Animals' contact shadows stay un-escaped: they are dark by design and
-  the wash mechanism can only brighten toward white, so the residual per-frame difference there is
-  nil-to-negligible and was never the visible bug.
+  sub-pixel at 960×540 screenshot size, and SMAA is implemented and reachable via `setAA('smaa')` but not exercised by any
+  shipped preset (the defaults are TAA at high, FXAA below).
+* **Pipeline is 15 extra draws at `quality=high` (14 at medium), over the original ≤12 spec** — the round bloom kernel and TAA.
+* **Animals' contact shadows are the one `toneMapped: false` material still tone-mapped by the chain** (the tools overlays
+  were fixed 2026-12-19, section below). They are dark by design, so the difference is negligible.
 * **Night shift is luminance-driven, not physically scotopic** — a tuned look, verified at 21.5 h in two
   game views only.
 * **No LOD** beyond what `frustumCulled = false` on the particle mesh already forces; the pipeline's
@@ -483,6 +471,13 @@ this yard.
   is what keeps its cost at 2 draws instead of a full G-buffer pass, but it can be less accurate on
   extreme grazing-angle silhouettes than a full-normal GTAO; not independently audited at grazing
   angles this round.
+
+## Closed gaps (history)
+
+* **`UnrealBloomPass` mode (`setBloomMode('unreal')`) — observed 2026-12-19** (V2 part 2b): captured at
+  `effects/overview` 17.5 h (212 draws) and `effects/night` (221 draws). Wider, softer sun halo than the
+  mip chain by day; lamp blooms compose cleanly at night — no smearing or halos, 0 errors on both.
+  'mip' stays the default; the "implemented but never observed" gap is closed.
 
 ## Grade warmth halved (2026-10-02)
 

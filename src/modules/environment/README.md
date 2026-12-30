@@ -66,14 +66,15 @@ getState() → snapshot                  // hour, sun/moon elevation+azimuth, ph
 
 ## Modules consumed
 
-None (fully standalone; `terrain`'s world edge meets this module's below-horizon plain, tinted via
+None (fully standalone; in the live game `simulation` decides the season and the day's weather and passes them to
+`setWeather()`; `terrain`'s world edge meets this module's below-horizon plain, tinted via
 `setHorizonGround`).
 
 ## Presets
 
 | preset | tod | what it shows |
 |---|---|---|
-| `overview` | 13 | full sky/cloud/shadow stack at midday |
+| `overview` | 14 | full sky/cloud/shadow stack in the early afternoon |
 | `dawn` | 6.3 | civil twilight, mist |
 | `golden` | 17.6 | warm low sun, long shadows, lit cumulus |
 | `dusk` | 18.7 | afterglow gradient, first stars |
@@ -93,6 +94,46 @@ SwiftShader software GL (fps is not representative; draws/tris/errors are real).
 | overview (tod 12) | 34 | 45,290 |
 
 ## Known gaps (honest)
+
+* **Night residuals after the 2026-09-26 night floor and fog** (measurements under History): the gain sits on a tradeoff, so
+  `close` at 21.5 h lifts its upper frame by about 30 % against the +20 % guardrail, and a storm at night is still dark.
+* **Small residuals of the 2026-09-25 cloud and star fixes** (full story under History): at `night`'s cloud 0.08 the moonlit
+  puffs are hard to pick out from the stars; dusk wisps are smaller and more scattered than real altocumulus banks; the
+  savannah night sky reads sparser than before the baked stars were faded out.
+* **Single-scattering only** — no multiple scattering, so the sky directly anti-sunward at twilight
+  is darker than reference photography; the phase function partly fakes the wide glow.
+* **Exposure night ceiling (12) is a first correction, not tuned** against real night-photo
+  references; moonlit scenes are readable but brighter than a physical full moon. The night gate
+  now covers moonless nights too (any sun < -6°-ish, `st.night > 0.5`), not just `isMoonKey`.
+* **Night legibility lift (NIGHT_LIFT 9, +up to x1.8 low-moon) and the night hemisphere floor
+  (NIGHT_HEMI 0.035) are art-directed**, not physical: they make wild moonlit views readable
+  (round-3 blind test's near-black 21.5h close shot) without touching exposure, the sky dome,
+  stars or the PMREM (so terrain's water reflections stay as tuned). Tune history: first guess
+  16 / 0.06 was tuned down to 6 / 0.02 after reading the module night shots at 21.5/22h — but the
+  real wild close view at 21.5h (game-close-21_5-paused.png) then still read ~6/10, so the shipped
+  values are 9 / 0.035 (game-close-21_5-tune2.png reads ~7 while staying clearly night; the moonlit
+  savannah waterhole got BETTER, not whiter — sav-night-tune2.png). New-moon nights stay physically
+  dark (the lift scales with the moon's illuminated fraction); they get only the hemisphere floor.
+  Night clouds, water glints and park lamps are intentionally NOT boosted. (Round 9 added the
+  moon-driven `MOON_HEMI` share and moved the shadow-side floor to effects' AO-masked fill — see
+  the v2 entry under History.)
+* **Clouds are cheap**: two analytic layers from one tileable noise texture; no cloud shadows on the
+  ground, no god rays, no wet-ground darkening during rain.
+* Below-horizon plain is a flat shaded colour with aerial perspective — real terrain hides it inside
+  the world, but from high angles the world edge can show a faint seam against it.
+* Rain is a camera-anchored volume of billboard streaks; no splash effects, no accumulation.
+* `setWeather` smoothing is exponential toward the target; a preset applied mid-frame with
+  `{immediate:true}` still takes one frame for LUT/PMREM.
+* **Storm exposure damping (`stormDamp`, 2026-09-14) fixes the auto-exposure inverting the storm's
+  deliberate darkening (it no longer reads brighter than overcast) but isn't fully tuned — storm's
+  measured sky brightness (~147 avg RGB) is still a little above overcast's (~129), not clearly
+  darker as the "dark cloud deck" preset description implies. `stormDamp`'s 0.35 coefficient is a
+  first correction, same status as the night ceiling: not tuned against reference photography.
+* **`DISC_K = 4.5` sun-disc scale (2026-09-14) is a legibility cheat, not physically derived** — it
+  was sized by eye against the close/golden/dawn presets on this one seed/camera set; a different
+  FOV or a much closer/farther framing could make it read too large or too small again.
+
+## History / root causes fixed here
 
 * **Night floor v2 — moon-driven split between hemi and effects' AO fill (2026-09-26, round 9).**
   Blind round 8 (real GPU) held both ground-level night shots at 6.x on self-shadowed geometry:
@@ -236,41 +277,6 @@ SwiftShader software GL (fps is not representative; draws/tris/errors are real).
     smooth glow — `tools/shots/environment-golden-17_6.png`) and re-checked `dawn`/6.3h and
     `close`/17h for regressions (both still show a clean legible disc+halo,
     `tools/shots/environment-dawn-6_3.png`, `tools/shots/environment-close-17.png`).
-
-* **Single-scattering only** — no multiple scattering, so the sky directly anti-sunward at twilight
-  is darker than reference photography; the phase function partly fakes the wide glow.
-* **Exposure night ceiling (12) is a first correction, not tuned** against real night-photo
-  references; moonlit scenes are readable but brighter than a physical full moon. The night gate
-  now covers moonless nights too (any sun < -6°-ish, `st.night > 0.5`), not just `isMoonKey`.
-* **Night legibility lift (NIGHT_LIFT 9, +up to x1.8 low-moon) and the night hemisphere floor
-  (NIGHT_HEMI 0.035) are art-directed**, not physical: they make wild moonlit views readable
-  (round-3 blind test's near-black 21.5h close shot) without touching exposure, the sky dome,
-  stars or the PMREM (so terrain's water reflections stay as tuned). Tune history: first guess
-  16 / 0.06 was tuned down to 6 / 0.02 after reading the module night shots at 21.5/22h — but the
-  real wild close view at 21.5h (game-close-21_5-paused.png) then still read ~6/10, so the shipped
-  values are 9 / 0.035 (game-close-21_5-tune2.png reads ~7 while staying clearly night; the moonlit
-  savannah waterhole got BETTER, not whiter — sav-night-tune2.png). New-moon nights stay physically
-  dark (the lift scales with the moon's illuminated fraction); they get only the hemisphere floor.
-  Night clouds, water glints and park lamps are intentionally NOT boosted. (Round 9 added the
-  moon-driven `MOON_HEMI` share and moved the shadow-side floor to effects' AO-masked fill — see
-  the v2 entry at the top of Known gaps.)
-* **Clouds are cheap**: two analytic layers from one tileable noise texture; no cloud shadows on the
-  ground, no god rays, no wet-ground darkening during rain.
-* Below-horizon plain is a flat shaded colour with aerial perspective — real terrain hides it inside
-  the world, but from high angles the world edge can show a faint seam against it.
-* Rain is a camera-anchored volume of billboard streaks; no splash effects, no accumulation.
-* `setWeather` smoothing is exponential toward the target; a preset applied mid-frame with
-  `{immediate:true}` still takes one frame for LUT/PMREM.
-* **Storm exposure damping (`stormDamp`, 2026-09-14) fixes the auto-exposure inverting the storm's
-  deliberate darkening (it no longer reads brighter than overcast) but isn't fully tuned — storm's
-  measured sky brightness (~147 avg RGB) is still a little above overcast's (~129), not clearly
-  darker as the "dark cloud deck" preset description implies. `stormDamp`'s 0.35 coefficient is a
-  first correction, same status as the night ceiling: not tuned against reference photography.
-* **`DISC_K = 4.5` sun-disc scale (2026-09-14) is a legibility cheat, not physically derived** — it
-  was sized by eye against the close/golden/dawn presets on this one seed/camera set; a different
-  FOV or a much closer/farther framing could make it read too large or too small again.
-
-## History / root causes fixed here
 
 * **2026-09-05 — CPU sampler aliasing bug (root cause of the two long-standing "washed out" majors):
   `lightDepth()` reused the module scratch array `_d` that `scatter()`'s loop was still reading as

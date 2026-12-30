@@ -21,7 +21,7 @@ P1 food-web plant catalogue (`core/Plants.js`, `docs/specs/p1-food-web.md`). See
 | `kopje` | `tools/shots/props-kopje-auto.png` | Granite boulder pile with lichen staining, thorn scrub rooted in the cracks |
 | `riverine` | `tools/shots/props-riverine-auto.png` | Dense fever-tree gallery forest along the river in morning light, lime-yellow bark |
 | `close` | `tools/shots/props-close-auto.png` | Ground detail: termite mound, thorn bush, fallen log, dead tree and boulder against dry grass |
-| `night` | `tools/shots/props-night-auto.png` | Moonlit acacia silhouettes over grass and a kopje (very dark after `environment`'s auto-exposure ceiling was tightened from 60→4 for physical realism — see Known gaps) |
+| `night` | `tools/shots/props-night-auto.png` | Moonlit acacia silhouettes over grass and a kopje (this capture was very dark — see Known gaps) |
 | `unburnt` | `tools/shots/after-props-unburnt.png` | Control for `burnt`: a wooded patch by the river at 14:00 with a staged uniform natural baseline, cover = natural (scatter drawn exactly as without the grid) |
 | `landmarks` | `tools/shots/props-landmarks-auto.png` | A baobab, two termite mounds and flowering aloes at 10-25 m |
 | `burnt` | `tools/shots/after-props-burnt.png` | Same view, cover staged to 0 in a 60 m disc and to 35 % of natural in a ring out to 95 m: grass, fever trees, acacias and scrub gone in the disc and thinned in the ring; rocks/termite mounds/logs stay |
@@ -118,6 +118,8 @@ refresh()                           // force a full re-pack + grass rebuild next
   vegHiddenTrees, vegHiddenShrubs,  // scatter trees / shrubs currently hidden by the vegetation grid
   vegNoBaseline,                    // grid-bound items with no woody natural cover within 80 m (drawn unconditionally)
   vegApplyMs, vegApplies,           // last vegetation-grid apply wall time (ms), applies so far
+  grassPackMs, grassPendingChunks,  // last grass pack wall time (ms), chunks still queued
+  plantsCells, plantsRepackMs,      // P1 layer: cells above baseline, last repack (ms)
 }
 ```
 
@@ -143,7 +145,7 @@ Emitted:
 
 ## Presets
 
-`overview`, `grass`, `acacia`, `kopje`, `riverine`, `close`, `night`, `plants`, `unburnt`, `burnt` — see the table above
+`overview`, `grass`, `acacia`, `kopje`, `riverine`, `close`, `landmarks`, `night`, `plants`, `unburnt`, `burnt`, `saltlick` — see the table above
 for what each shows; full camera/tod/description data is in `showcase.js`. `stage()` calls
 `terrain.generate()` first if the terrain hasn't produced features yet, reads the real kopje/river
 positions to place cameras sensibly for whatever seed is active, then calls `scatter()` — so every
@@ -214,8 +216,8 @@ Draws the P1 food-web plant catalogue (`core/Plants.js`, `docs/specs/p1-food-web
 merged into them (see Known gaps for why). props only ever *reads* `world.vegetation`: it rebuilds
 placement for whatever cells are in a `vegetation:changed` event's rect (plus the initial state on
 init), and never writes the grid itself, anywhere outside `showcase.js`'s staged test values for the
-`plants` preset (the simulation builder's real seeding/spread is on another branch and not landed
-here, so the grid is all zeros in the actual game today).
+`plants` preset. In the game `simulation` seeds the grid and its `.natural` baseline, and only cover above that baseline
+is drawn here (player planting, regrowth above natural).
 
 | plant | form | mesh | reused generator |
 |---|---|---|---|
@@ -258,8 +260,8 @@ capture commands):
 | `--game --preset low --tod 14`, before | 381 | 5,666,767 | 10.259 | 27.4 |
 | `--game --preset low --tod 14`, after | 381 | 5,813,247 | 9.967 | 14.8 |
 
-No regression: draw calls are identical (the real game's `world.vegetation` is all zeros until the
-simulation builder's seeding lands, so `plants.js` has nothing to pack there), and `updateMs`/
+(Historical: measured before `simulation` seeded the grid.) No regression: draw calls are identical (the grid was all
+zeros then, so `plants.js` had nothing to pack there), and `updateMs`/
 `updatePeakMs` are within normal SwiftShader run-to-run noise (both slightly *lower* after — the
 pre-existing grass-streaming cost this module already carries, see the design notes below, dominates
 either way). The small triangle delta in the `--game` row (+2.6%) is scatter/grass chunk-timing
@@ -267,6 +269,8 @@ variance between runs, not the new layer (it contributes 0 triangles when `world
 empty).
 
 ## Measured performance
+
+**Historical:** measured before the 2026-12-23 photo grass, shrubs, bark and boulders; not re-measured.
 
 All numbers from `node tools/screenshot.mjs --module props --preset <p> --w 1280 --h 720
 --settle 15`, `quality=high`, seed 1, SwiftShader software GL. Draw calls and triangle counts are
@@ -510,22 +514,85 @@ longer break into dots. Draw calls are unchanged.
   clay and bark on the first two, vertex colours only on the aloe, which always flowers and has no far LOD
   (784 triangles, cap 400). The above-baseline plant layer shows sour plum as a scanned Searsia, not the real species.
 
-* **Imposters have one silhouette per view → fixed per-tree (V1 §3, 2026-10-08).** The overview crowns shade as volumes and cast a shadow
-  (a depth-material twin, see "Imposter shadows" below — verified at 14 h; the critic could not see it at
-  17 h, round 5). The old gap — "every tree of a variant has the same outline from above" — is
-  addressed by the azimuth ring + per-tree yaw (see the V1 §3 section): four baked side views
-  selected by each tree's own rotation, and the crown card rotated per tree. Four views × yaw is
-  not a full octahedral bake; a tree can still show the nearest-of-4 view at up to ~22° azimuth
-  error, which is imperceptible at billboard range.
-  (This bullet used to say imposters cast no shadow; that stopped being true on 2026-09-28.)
-* **Vegetation grid gaps.** (1) Dead trees, boulders, termite mounds and logs never react — a fire
-  leaves them standing (by design, per the task; P2 may want charred dead trees). (2) The terrain's
-  ground colour doesn't change: a burnt disc shows unburnt photo ground with no grass on it — terrain's
-  job. (3) A burn is cell-granular (16 m): tree visibility steps per cell, only grass is bilinear.
-  (4) Trees with no woody natural cover within 80 m are still drawn unconditionally (0 in the seed-1
-  game; could be non-zero on other seeds). (5) Fever trees and shrubs use aggregate slots, not a
-  catalogue plant. (6) `plants.js` still draws its own individuals for cover above natural, placed
+* **Imposter shadows at 17 h.** Verified at 14 h; the critic could not see them at 17 h (round 5). Not looked at since.
+* **Vegetation grid gaps.** (1) Dead trees, boulders, termite mounds and logs are never removed by a fire (dead
+  trees' bark does char, like all bark). (2) A burn is cell-granular (16 m): tree visibility steps per cell, only grass is bilinear.
+  (3) Trees with no woody natural cover within 80 m are still drawn unconditionally (0 in the seed-1
+  game; could be non-zero on other seeds). (4) Fever trees and shrubs use aggregate slots, not a
+  catalogue plant. (5) `plants.js` still draws its own individuals for cover above natural, placed
   independently of the scatter, so regrowth *above* the baseline adds new trees at new positions.
+* **Triangle budget** (figures from before the 2026-12-23 photo cards; not re-measured). The spec's "≤ 3 M tris at overview" is exceeded (≈ 4.0 M measured). The
+  grass field is the largest contributor (3 draw calls but up to ~250k instances × ~40–70 tris per
+  tuft including the ground mat). Reducing segment count on the LOD1/LOD2 tuft geometries or
+  capping instance counts harder at `quality=high` would bring this in line; not done because the
+  visual density it buys was explicitly requested in review and the draw-call budget (≤ 400) has
+  large headroom (127–155 measured).
+* **Grass streaming after a big camera jump** is spread over frames (story under Closed gaps) but still measured 6–17 ms per
+  streaming frame against the 1.5 ms target, and `_repack()` still scans every cached candidate in view on each qualifying
+  call.
+* **Grazing regrowth has no spatial variation.** `tick()` regrows every grazed grid cell at the
+  same flat rate; a real savannah regrows faster near water. `docs/specs/props.md` does not
+  require this. No module calls `graze()` today: `simulation` moves the grid instead.
+* **`fever` and `baobab` biome rules were tuned by eye against one seed (1).** They read correctly
+  for that seed's river/kopje layout (see `riverine` preset) but have not been checked against a
+  wide sweep of seeds; a very different river geometry could produce too little/too much riverine
+  gallery.
+* **Species list is short of the full spec.** `docs/specs/props.md` asks for sausage tree, doum
+  palm, candelabra euphorbia and marula in addition to what's built. Acacia, fever tree, baobab and
+  dead tree were prioritised as the four with the most silhouette impact per the module brief's
+  emphasis on grass + acacia; the other three (not marula — see the P1 vegetation layer above,
+  which does have a marula generator, just not wired into the base `scatter()`/`RULES`) are not
+  implemented. `anthills` and `bones` (also named in the spec) are not implemented either —
+  `termite` mounds cover the anthill role visually but are not a distinct smaller prop.
+* **`graze()`'s `regrowAcc`/`grazeRect` bookkeeping only invalidates grass chunks every ~2 game
+  hours**, batching grass-visual regrowth rather than updating it continuously; grass density
+  values read through `grassDensityAt`/habitat scoring update immediately, only the *rendered*
+  tuft density lags by up to that batching window.
+* **`night` preset read as near-black** when last looked at, under `environment`'s exposure ceiling of 4. That module now
+  allows 12 at night and adds a night floor; the preset was not looked at again.
+* **No LOD2 (billboard) tier for non-tree props.** Boulders, termite mounds, shrubs and logs have
+  LOD0/LOD1 only (`PROP_CULL` hard-cuts them beyond a fixed radius instead of falling back to an
+  impostor); acceptable given their much lower crown/triangle cost relative to trees, but a
+  boulder-heavy kopje scene at long range gets a harder pop than trees do.
+
+### P1 vegetation layer (`plants.js`) known gaps
+
+* **Additive above the baseline only.** Below the natural baseline the scatter/grass now follow the
+  grid (see "Vegetation grid"); above it this layer still draws independently. The spec allows this ("if too invasive,
+  draw additively and document why"). Both existing systems are tuned, critic-passed, and keyed on
+  biome/macro-noise rather than per-plant cover; re-deriving grass tuft density or tree placement
+  from `world.vegetation` inside `RULES`/`grassSample()` — while also keeping the existing look
+  those systems were scored on — was judged too large a change for this wave. The two layers can
+  currently place a `world.vegetation` tree and a `RULES`-scattered acacia within metres of each
+  other; not addressed here.
+* **Single LOD, hard 300 m cull, no billboards.** Unlike the main scatter (imposters past ~330 m)
+  or grass (three LOD rings), the P1 layer draws one quality level and simply stops drawing past
+  300 m — satisfies the letter of "LOD beyond 300 m" (nothing draws past it) but not really its
+  intent (no falloff). In the game this means plants the player adds disappear past 300 m.
+* **Fixed, ungrown `InstancedMesh` capacities** (grass 8000, aloe/sour-plum/tree species 150–400 —
+  see `CAPS` in `plants.js`), unlike the main scatter's `ensureGroups()` which grows on demand.
+  Sized for plausible cover densities; a world with sustained high cover for every plant type in
+  every cell simultaneously (not realistic given the catalogue's `maxCover` ceilings, but not
+  impossible) would silently drop instances past the cap rather than grow to fit, same failure mode
+  as any other capped `InstancedMesh` in this file.
+* **Knobthorn and marula reuse existing bark/leaf textures** (fever's bark + the broadleaf material
+  for both) rather than getting their own — only their skeleton geometry (crown shape, trunk
+  proportions) is species-specific. Umbrella thorn and baobab are the real thing (literally the same
+  geometry/material as the main scatter's `acacia`/`baobab`), so 2 of 4 tree species in this layer
+  have bespoke textures and 2 don't.
+* **Per-cell jitter spans the whole 16 m cell**, so an instance can render up to ~11 m from its
+  cell's centre. Fine for gameplay (cover is what's authoritative, not exact position), but it
+  means the `plants` showcase preset's staged test cells need to be spaced well apart (≥ 20 m, see
+  `PLANT_STAGE_OFFSETS` in `showcase.js`) so two adjacent staged species can't jitter into visually
+  overlapping/occluding each other — found during development when a first, tighter layout (13 m
+  spacing) intermittently hid the aloe and one tree behind their neighbours.
+* **Density-to-instance-count is a flat heuristic**, not derived from the spec's real ecology
+  (`spread`/`food`/hectare terms belong to `simulation`, not `props`). `round(cover × maxPerCell)`
+  with a floor of 1 instance for any non-trivial cover is a placeholder that looks reasonable at the
+  cover values used for staging; it has not been tuned against real simulation-seeded cover.
+
+## Closed gaps (history)
+
 * **Integration with the simulation's seeding (integrator, 2026-09-26).** Once `simulation` seeded
   natural cover across the whole map, this additive layer redrew what the biome scatter already
   draws: game `close` 14 h went from 4.99 M to 12.6 M triangles and read as closed-canopy forest with
@@ -535,13 +602,6 @@ longer break into dots. Draw calls are unchanged.
   5.04 M tris, `overview` 14 h 336 / 4.48 M, 0 errors; the park's demo planting shows 20 plant cells.
   Grazing/burning **below** the natural baseline is now drawn by the scatter itself (see "Vegetation
   grid"); above it is still `plants.js`'s additive layer.
-
-* **Triangle budget.** The spec's "≤ 3 M tris at overview" is exceeded (≈ 4.0 M measured). The
-  grass field is the largest contributor (3 draw calls but up to ~250k instances × ~40–70 tris per
-  tuft including the ground mat). Reducing segment count on the LOD1/LOD2 tuft geometries or
-  capping instance counts harder at `quality=high` would bring this in line; not done because the
-  visual density it buys was explicitly requested in review and the draw-call budget (≤ 400) has
-  large headroom (127–155 measured).
 * **Grass rebuild used to be far over the `update()` budget — now amortised (FIXED).** A camera jump
   past the 14 m re-pack threshold used to synchronously generate every not-yet-cached chunk in range
   in one `rebuild()` call: critic round 3 measured 132–263 ms on every preset (90–175× the
@@ -565,9 +625,6 @@ longer break into dots. Draw calls are unchanged.
   cost visibly grows as more chunks stream in (measured up to ~10 ms once several hundred chunks were
   cached) — amortizing that too would be the natural next step if per-frame cost during a big jump
   still needs tightening further.
-* **Grazing regrowth has no spatial variation.** `tick()` regrows every grazed grid cell at the
-  same flat rate; a real savannah regrows faster near water. `docs/specs/props.md` does not
-  require this, but it would be a natural follow-up once `animals` is actually calling `graze()`.
 * **Wind gust variation (fixed 2026-12-19, V2 part 3).** `Materials.withWind` now carries a slow
   shared breathing envelope (`uGustEnv`, 0.55–1.0 over ~half a minute, two incommensurate sines,
   advanced in place — zero allocations) so the field has calm and gusty stretches, plus a per-group
@@ -576,67 +633,3 @@ longer break into dots. Draw calls are unchanged.
   phase (same seed/camera, `props/grass` preset) moves 23.7 % of grass pixels measurably (6.5 %
   strongly) — the difference is attributable to the envelope alone; the vision pair reads near-vertical
   blades vs a full lean. No new draws, no per-instance uniforms.
-* **`fever` and `baobab` biome rules were tuned by eye against one seed (1).** They read correctly
-  for that seed's river/kopje layout (see `riverine` preset) but have not been checked against a
-  wide sweep of seeds; a very different river geometry could produce too little/too much riverine
-  gallery.
-* **Species list is short of the full spec.** `docs/specs/props.md` asks for sausage tree, doum
-  palm, candelabra euphorbia and marula in addition to what's built. Acacia, fever tree, baobab and
-  dead tree were prioritised as the four with the most silhouette impact per the module brief's
-  emphasis on grass + acacia; the other three (not marula — see the P1 vegetation layer above,
-  which does have a marula generator, just not wired into the base `scatter()`/`RULES`) are not
-  implemented. `anthills` and `bones` (also named in the spec) are not implemented either —
-  `termite` mounds cover the anthill role visually but are not a distinct smaller prop.
-* **`graze()`'s `regrowAcc`/`grazeRect` bookkeeping only invalidates grass chunks every ~2 game
-  hours**, batching grass-visual regrowth rather than updating it continuously; grass density
-  values read through `grassDensityAt`/habitat scoring update immediately, only the *rendered*
-  tuft density lags by up to that batching window.
-* **`night` preset reads as near-black.** After `environment`'s auto-exposure ceiling was lowered
-  from 60 to 4 (a deliberate realism fix on their side — unbounded exposure was making every dark
-  scene artificially bright), a true moonless-adjacent 21:30 scene renders close to black on an
-  SDR screenshot, same as it would with a real camera at that light level with no night-vision
-  gain. Props' own tree/grass colours are unchanged and correct (verified by comparing to the
-  `acacia`/`overview` daytime shots, which are unaffected). Not treated as a props bug; noted here
-  so a critic scoring the `night` screenshot on visibility alone has the context.
-* **No LOD2 (billboard) tier for non-tree props.** Boulders, termite mounds, shrubs and logs have
-  LOD0/LOD1 only (`PROP_CULL` hard-cuts them beyond a fixed radius instead of falling back to an
-  impostor); acceptable given their much lower crown/triangle cost relative to trees, but a
-  boulder-heavy kopje scene at long range gets a harder pop than trees do.
-
-### P1 vegetation layer (`plants.js`) known gaps
-
-* **Additive above the baseline only.** Below the natural baseline the scatter/grass now follow the
-  grid (see "Vegetation grid"); above it this layer still draws independently. The spec allows this ("if too invasive,
-  draw additively and document why"). Both existing systems are tuned, critic-passed, and keyed on
-  biome/macro-noise rather than per-plant cover; re-deriving grass tuft density or tree placement
-  from `world.vegetation` inside `RULES`/`grassSample()` — while also keeping the existing look
-  those systems were scored on — was judged too large a change for this wave. The two layers can
-  currently place a `world.vegetation` tree and a `RULES`-scattered acacia within metres of each
-  other; not addressed here.
-* **Single LOD, hard 300 m cull, no billboards.** Unlike the main scatter (imposters past ~330 m)
-  or grass (three LOD rings), the P1 layer draws one quality level and simply stops drawing past
-  300 m — satisfies the letter of "LOD beyond 300 m" (nothing draws past it) but not really its
-  intent (no falloff). Not a problem yet: `world.vegetation` is all zeros in the real game until
-  the simulation builder's seeding/spread lands, so there is nothing to cull today.
-* **Fixed, ungrown `InstancedMesh` capacities** (grass 8000, aloe/sour-plum/tree species 150–400 —
-  see `CAPS` in `plants.js`), unlike the main scatter's `ensureGroups()` which grows on demand.
-  Sized for plausible cover densities; a world with sustained high cover for every plant type in
-  every cell simultaneously (not realistic given the catalogue's `maxCover` ceilings, but not
-  impossible) would silently drop instances past the cap rather than grow to fit, same failure mode
-  as any other capped `InstancedMesh` in this file.
-* **Knobthorn and marula reuse existing bark/leaf textures** (fever's bark + the broadleaf material
-  for both) rather than getting their own — only their skeleton geometry (crown shape, trunk
-  proportions) is species-specific. Umbrella thorn and baobab are the real thing (literally the same
-  geometry/material as the main scatter's `acacia`/`baobab`), so 2 of 4 tree species in this layer
-  have bespoke textures and 2 don't.
-* **Per-cell jitter spans the whole 16 m cell**, so an instance can render up to ~11 m from its
-  cell's centre. Fine for gameplay (cover is what's authoritative, not exact position), but it
-  means the `plants` showcase preset's staged test cells need to be spaced well apart (≥ 20 m, see
-  `PLANT_STAGE_OFFSETS` in `showcase.js`) so two adjacent staged species can't jitter into visually
-  overlapping/occluding each other — found during development when a first, tighter layout (13 m
-  spacing) intermittently hid the aloe and one tree behind their neighbours.
-* **Density-to-instance-count is a flat heuristic**, not derived from the spec's real ecology
-  (`spread`/`food`/hectare terms belong to `simulation`, not `props`). `round(cover × maxPerCell)`
-  with a floor of 1 instance for any non-trivial cover is a placeholder that looks reasonable at the
-  cover values used for staging; it has not been tuned against real simulation-seeded cover (that
-  data doesn't exist on this branch yet).

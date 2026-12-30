@@ -37,7 +37,8 @@ All four assets are CC0 on polyhaven.com; authors per `api.polyhaven.com/info/<i
 2. **Resolution choice**: 1k, not 2k — the terrain splat packs layers into a `DataArrayTexture` at
    1024² (hardware) / 512² (software GL and quality=low), so a 2k source adds ~4× download bytes
    with no runtime resolution gain.
-3. **props was left untouched.** Its only clean asset hook is `photoSet()` (colour + packed
+3. (Superseded 2026-12-23: `props` now uses photo bark, leaves, grass, shrubs and boulders, see its README "Photo scans".)
+   **props was left untouched.** Its only clean asset hook is `photoSet()` (colour + packed
    `-surface`, used once for boulders). Tree bark/foliage are GLSL-generated alpha-cut textures in
    the tree builder's own UV layout, and `imposter.js` clones only `map` (drops normal/roughness),
    so wiring photo bark/leaf would mean species-geometry + imposter changes, i.e. invasive edits

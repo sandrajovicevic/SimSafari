@@ -62,15 +62,10 @@ Edge shape: `{ id, a, b, kind, width, points:[x,z,...], cum, length, ys }`. Node
 
 ## Presets
 
-`overview` (loop network: paved spine, gravel loop, dirt tracks, 5 junctions, 2+ bridges),
+`overview` (paved spine and dirt track each crossing the river, gravel and dirt spurs, junctions),
 `close` (dirt two-track at ~20 m), `paved` (tar road with markings), `junction` (3-way junction),
-`bridge` (a timber crossing), `night`. `showcase.js` lays one fixed set of control-point paths
-regardless of whether `terrain` is loaded; on real generated terrain the fixed coordinates rarely
-land exactly on the actual river, so `stage()` now walks every edge with `sampleEdge` +
-`world.isWater` after building to find the actual longest dirt-preferred water crossing and
-re-targets the `bridge` preset camera onto it (falls back to whatever crossing exists if no dirt
-edge crosses water). `close`, `paved`, `junction` keep their authored fixed targets, verified this
-round to still land on the intended subject on the current seed.
+`bridge` (a timber crossing), `night`. On generated terrain `layRiverNetwork()` authors the network in the real river's frame
+and re-aims every preset at it; without `terrain`, or if that fails, `showcase.js` lays a fixed set of control-point paths.
 
 ## Rendering technique notes
 
@@ -121,13 +116,43 @@ the 12-edge / 5-junction / several-bridge overview network this is at most ~10 r
   stain runs (both read near-white before, glaring at night). Asphalt: sparse hard-edged repair
   patches of newer tar, one lane wide, on ~1 in 4 of the 17 m cells (independent per-decision
   hashes; the first hash was correlated and placed 2 patches in 40 cells). Before/after: `close`,
-  `paved`, `bridge`, `night`. Remaining: faint ripple inside the wheel ruts at grazing light;
+  `paved`, `bridge`, `night`. **Remaining:** faint ripple inside the wheel ruts at grazing light;
   patches cover the centre dashes (no repaint); no crack lines on the asphalt.
 * **`sampleEdge(edgeId, s, out)` allocates a fresh `{position:Vector3, tangent:Vector3}` only when
   `out` is falsy** — pass `null` the first time and reuse the same object on every later call to stay
   allocation-free. Passing a plain `{x,z}`-shaped object instead (rather than one with real `Vector3`
-  members) throws, since the implementation calls `out.position.set(...)`. `traffic` (when built)
-  needs to know this.
+  members) throws, since the implementation calls `out.position.set(...)`.
+* **Showcase network.** The gravel loop is dropped on seed 1 (it touched water), so the overview reads as a spine with
+  branches rather than a loop; the concrete deck reads conspicuously pale at night.
+* **Junction patches.** A hard seam where a paved apron meets a gravel/dirt leg, and the patch reuses a flat-ish surface (no
+  crown continuation). Critic round 5 also saw terrain triangles poke through some patches; not changed since.
+* **Rebuild cost (re-measured 2026-09-28, SwiftShader, 9-edge showcase).** The critic's ~1,600 ms
+  predates terrain's changed-rows-only upload; a full rebuild now measures **138–166 ms** (terrain
+  conform 105–122 ms, meshes 31–42 ms, props ~2 ms). Terrain conform is now **incremental**: only
+  edges not yet conformed are flattened and refreshed (an external `terrain:modified` re-queues the
+  edges it touches; `terrain:ready` re-queues all), so adding one road measures **59 ms** (conform
+  11 ms). What remains is the mesh rebuild, which still regenerates every edge on any edit (~40 ms);
+  per-edge mesh caching is the next step if edits ever feel hitchy. `stats().build` reports
+  `conformMs / meshMs / propsMs / conformedEdges`. `rebuild(true)` forces a full re-conform.
+* **No traffic-facing lane geometry beyond `getLanes()`'s two-lane assumption** — every road kind
+  reports exactly 2 lanes with a fixed `leftHand: true` convention; there's no notion of one-lane
+  dirt tracks (realistic for a safari track) or shoulder pull-outs.
+* **Signs/lamps are placed by `props.js`'s own heuristic** at junctions and along km markers; they
+  are not aware of `buildings` or `props` (vegetation) placement, so a sign can in principle end up
+  inside a tree canopy once `props` finishes populating the world.
+* **Night lighting is self-contained** (emissive lamps + reflective paint) rather than responding to
+  `environment`'s moonlight the way daylight materials respond to the sun — see `terrain`'s README for
+  the wider near-black-night finding; roads only reads better at night because of its own added
+  emissive elements, not because its base material is any brighter under ambient light.
+  **Paint self-glow cut 0.35 → 0.003 (2026-10-09):** moonlit ground radiance is ~1e-3, so the old
+  glow (and even 0.05, measured) saturated every edge line and dash to a bright white wire across the
+  dark park. At 0.003 the lines read pale grey and legible near the lamps. There is still no
+  headlight model, so real retroreflection (bright only toward a vehicle's lights) is not simulated.
+* **Bridge deck arch height and rail spacing are fixed constants**, not derived from span length, so
+  a very long or very short water crossing gets the same rail density and the same arch sag fraction.
+
+## Closed gaps (history)
+
 * **Showcase network on generated terrain (fixed 2026-09-25).** The fixed routes were authored against
   the flat-fallback river, and on generated terrain some ran *along* the channel on 45–80 m bridges
   (critic r4 #2). `layNetworkOnTerrain()` now drops any route whose longest continuous wet run exceeds
@@ -165,27 +190,3 @@ the 12-edge / 5-junction / several-bridge overview network this is at most ~10 r
   (`roads-jn-top.png` before → `roads-jn-top5.png` after) and in `roads-junction-17.png`,
   `roads-overview-15.png`. Remaining nits: a hard seam where a paved apron meets a gravel/dirt leg, and
   the patch reuses a flat-ish surface (no crown continuation).
-* **Rebuild cost (re-measured 2026-09-28, SwiftShader, 9-edge showcase).** The critic's ~1,600 ms
-  predates terrain's changed-rows-only upload; a full rebuild now measures **138–166 ms** (terrain
-  conform 105–122 ms, meshes 31–42 ms, props ~2 ms). Terrain conform is now **incremental**: only
-  edges not yet conformed are flattened and refreshed (an external `terrain:modified` re-queues the
-  edges it touches; `terrain:ready` re-queues all), so adding one road measures **59 ms** (conform
-  11 ms). What remains is the mesh rebuild, which still regenerates every edge on any edit (~40 ms);
-  per-edge mesh caching is the next step if edits ever feel hitchy. `stats().build` reports
-  `conformMs / meshMs / propsMs / conformedEdges`. `rebuild(true)` forces a full re-conform.
-* **No traffic-facing lane geometry beyond `getLanes()`'s two-lane assumption** — every road kind
-  reports exactly 2 lanes with a fixed `leftHand: true` convention; there's no notion of one-lane
-  dirt tracks (realistic for a safari track) or shoulder pull-outs.
-* **Signs/lamps are placed by `props.js`'s own heuristic** at junctions and along km markers; they
-  are not aware of `buildings` or `props` (vegetation) placement, so a sign can in principle end up
-  inside a tree canopy once `props` finishes populating the world.
-* **Night lighting is self-contained** (emissive lamps + reflective paint) rather than responding to
-  `environment`'s moonlight the way daylight materials respond to the sun — see `terrain`'s README for
-  the wider near-black-night finding; roads only reads better at night because of its own added
-  emissive elements, not because its base material is any brighter under ambient light.
-  **Paint self-glow cut 0.35 → 0.003 (2026-10-09):** moonlit ground radiance is ~1e-3, so the old
-  glow (and even 0.05, measured) saturated every edge line and dash to a bright white wire across the
-  dark park. At 0.003 the lines read pale grey and legible near the lamps. There is still no
-  headlight model, so real retroreflection (bright only toward a vehicle's lights) is not simulated.
-* **Bridge deck arch height and rail spacing are fixed constants**, not derived from span length, so
-  a very long or very short water crossing gets the same rail density and the same arch sag fraction.

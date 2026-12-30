@@ -38,10 +38,8 @@ showcase preset, so there is no cross-preset state), in this order:
    3x hippo size it upstaged the trio into illegibility (verified `fix-sav-night-v1/-v2`). The
    night camera anchors on the hippo group itself (26 m, pitch 14°), not the pan centre.
    All staged animals use `hold: 1e6` so a still frame shows the composed state (they cannot wander
-   during the screenshot settle — held animals never change state or steer). **Asset fact:** the
-   authored lion model is a single maned male mesh — no mane-less model exists on the asset source
-   (searched 2026-09-25, animals README) and the static pool has no rest pose, so the pride reads
-   as standing males and the kopje row says exactly that.
+   during the screenshot settle — held animals never change state or steer). One lion is spawned male, the other four
+   female; since 2026-12-23 `animals` has a lioness model and rest clips, so three of them lie or sit.
 6. **Camera anchors** — every preset's `camera.target` is re-aimed onto the real feature positions
    for the active seed (mutating the exported `presets` object in place, which core applies after
    `stage()` resolves), and all views are registered as `savannah-<name>` rig presets so the full
@@ -80,7 +78,7 @@ degrades the scene, never fails the stage.
 | `close` | 16 | foreground grass and an acacia trunk at eye level, kopje softening into haze |
 | `hero` | 17.4 | the flagship golden-hour shot: the herd crossing the middle distance in raking side light, sun out of frame, acacia line and escarpment in warm haze behind |
 | `waterhole` | 8 | elephants and giraffes drinking in low morning light, zebra at the shore |
-| `kopje` | 17.8 | the pride at the kopje's foot in golden hour — the male three-quarter front-lit at ~8-12 m against the boulder backdrop, the rest of the pride clustered around him; every cat reads male (single maned-male asset, searched — see step 5) and the static meshes stand rather than lie |
+| `kopje` | 17.8 | the pride at the kopje's foot in golden hour — the male three-quarter front-lit at ~8-12 m against the boulder backdrop, the lionesses clustered around him, three of them resting |
 | `herd` | 16 | zebra and wildebeest crossing open grassland at eye level |
 | `river` | 9.5 | the riverine gallery from on the water, looking down the channel |
 | `storm` | 15 | the storm deck in frame (pitch 6° from 330 m): grey cloud, rain shafts, the plains and track below |
@@ -88,6 +86,8 @@ degrades the scene, never fails the stage.
 | `dawn` | 6.3 | heavy dawn mist, the sun breaking over the escarpment |
 
 ## Measured
+
+**Historical** (2026-09-25): before the 2026-12-23 animal models, photo grass and vehicles. Not re-measured.
 
 Real GPU (`tools/gpu-check.mjs`, `--use-angle=d3d11`, ANGLE AMD Radeon RX 5700 XT D3D11), 1920×1080,
 `quality=high`, seed 1, 2026-09-25 asset-swap/fix pass (props grass re-tint + animals zebra/elephant
@@ -111,7 +111,9 @@ content (the composer adds none of its own); the whole scene sits far inside the
 
 ## What still reads as CG versus photography (honest)
 
-* **Grass blades up close are individual painted cards** — at eye level (close/herd) the sward reads
+Judged on the 2026-09-25 captures, before the photo grass, scanned bark and rocks and new animal models. Not judged again.
+
+* **Grass** (then painted blades, now photo cards) — at eye level (close/herd) the sward reads
   well, but the blades have no translucency or sub-blade detail. In direct low sun the field glows
   bright gold from pure diffuse response (roughness is 1.0 — there is no specular left to remove),
   which is close to how backlit grass photographs, but the uniformity of the glow across the whole
@@ -120,18 +122,13 @@ content (the composer adds none of its own); the whole scene sits far inside the
   glTF swap): the pride sits in a contact cluster on the sun-facing flank at 1.38-1.50 r on
   slope-checked flat spots, the camera march starts at 11 m along the male's bearing, and
   `props.clear` carves the corridor/podium/fore-court described in stage step 6 — the male reads
-  unmistakably with two more cats flanking him (`tools/shots/fix-sav-kopje-v2.png`). Residuals:
-  every lion is the one maned-male mesh (asset source has no mane-less model — searched), and the
-  static meshes stand rather than lie, so "resting/sleeping pride" is not claimable.
+  unmistakably with two more cats flanking him (`tools/shots/fix-sav-kopje-v2.png`).
 * **Foliage silhouettes against glare** (dawn) are dark alpha cutouts — real backlit canopy glows
   through; there is no leaf translucency term.
 * **Animal faces at conversational distance** (waterhole elephants at 40 m) are convincingly
   sculpted but the trunk-tip/ear articulation is stiffer than film reference; skin wrinkles read
   slightly regular on the elephant.
-* **The lions are low-poly stylised cats** — at the kopje preset's ~11 m the silhouette, painted
-  mane and texture read, but the mesh has no muscle relief or fur, every cat is male, and none can
-  lie down; photography at this distance would show whiskers, fly twitch and behavioural story
-  (interaction, cubs) that no staged still can.
+* **The lions are lightly stylised cats** — no fur; no interaction or cubs are staged.
 * **Water**: the tannin-dark rivers and pans with a tight sun glint read photographically at a
   distance; at close range the shore blend is a painted gradient, not wet-sand geometry.
 * **Clouds** are a two-layer analytic sheet — convincing at hero/storm distances, but a storm front's
@@ -141,15 +138,8 @@ content (the composer adds none of its own); the whole scene sits far inside the
 
 ## Known gaps (honest)
 
-* **`close` and `hero` were re-staged 2026-09-24** after critic round 5 found `close` duplicating
-  `herd` (both aimed at the herd's spawn point) and `hero` shot into the 17.4 h sun. `close` now
-  searches a lens ring 170-300 m from the kopje whose view wedge holds no other preset's subject;
-  `hero` searches kopje × bearing for a view >= 75° off the sun. Verified on seed 1 (960×540):
-  `close` shows grass, a planted acacia and the kopje; `hero` shows the side-lit herd with no glare.
-  **Not delivered:** no kopje satisfies `hero`'s sun + framing + line-of-sight test on seed 1, so the
-  shot has no kopje (the old description promised a kopje silhouette and a left-third acacia; it was
-  rewritten to what the shot shows, not the other way round). `close`'s kopje reads sharp, not
-  "softening into haze", at haze 0.26.
+* **`hero` has no kopje on seed 1**: none satisfies its sun + framing + line-of-sight test (the old description promised one
+  and was rewritten to what the shot shows). `close`'s kopje reads sharp, not "softening into haze", at haze 0.26.
 * **The composition is seed-general, not seed-perfect**: anchors and cameras are recomputed from
   real features every stage, but framing quality varies with the seed (validated on seed 1 only).
 * The `night` preset adds hippos to the waterhole but the shot list otherwise shares one cast across
@@ -160,10 +150,3 @@ content (the composer adds none of its own); the whole scene sits far inside the
   props/animals offer them" resolves to "not offered".
 * Audio is not staged by this module (ambience starts on the first user gesture; a headless
   screenshot never produces one). `?module=savannah` pages are silent by design.
-* README written 2026-09-05 by the integrator during wave-3 verification; the code is the original
-  builder's except: the waterhole road-leg guard, the kopje/river camera aims, and the lion-spot
-  constant hoisted to stage scope (all documented above with their evidence shots), plus the
-  round-3 kopje subject fix (2026-09-07): sun-facing-flank staging with slope-guarded spots,
-  the 8 m lion-scale camera march with a camera-slope guard, and the props.clear corridor /
-  podium / fore-court carving (evidence: sav-kopje-baseline.png shows the three failure modes it
-  removes — ledge-occluded legs, a branch across the subject, a boulder rooted at the lens).

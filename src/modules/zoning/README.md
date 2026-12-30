@@ -90,7 +90,7 @@ getOverlay()                            // -> bool
 | `habitat:changed` `{id}` | once per habitat id touched by a flood-fill rebuild (new, updated, or about to be removed) |
 
 Consumed: `terrain:modified`, `terrain:ready`, `road:changed`, `building:placed`, `building:removed`,
-`animal:spawned`, `animal:died` (species-set changes are batched — see Known gaps).
+`animal:spawned`, `animal:died`, `animal:moved` (species-set changes are batched — see Known gaps).
 
 ### Terrain edits (2026-09-26)
 `terrain:modified` still recomputes NO_BUILD over the edited rect at once, and rebuilds habitats + fences at

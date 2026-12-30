@@ -8,9 +8,8 @@ kick up dust, and run synthesised engines through `audio`. Owns `world.vehicles`
 
 * `kinds.js` — vehicle kinds: `safari` (8 seats), `ranger`, `minibus`, `service` (dimensions,
   colours, seat rows, speed multipliers).
-* `VehicleKit.js` / `vehicle.js` / `build.js` — procedural vehicle meshes (chassis, ribbed canopy,
-  roof rack, spare wheel, tiered bench seats with individually coloured passengers), instanced where
-  counts allow.
+* `VehicleKit.js` (instanced pools) / `vehicle.js` (movement and pose) / `build.js` — the procedural fallback bodies
+  (chassis, ribbed canopy, roof rack, spare wheel, tiered bench seats with individually coloured passengers).
 * `models.js` — authored bodies (2026-12-23): vinish.dev 4x4s, minibus and pickup (CC BY 4.0), ~11k
   triangles each, split into paint / trim / metal / glass, plus one shared wheel and one shared seated guest. Used for every kind when all
   files load; otherwise the procedural bodies below are used for all of them.
@@ -33,7 +32,8 @@ remove(id) / get(id) / list() → record[]
 setDensity(n) / getDensity() → number   // ambient (non-tour) vehicle target, maintained incrementally
 startTour({from, stops, durationHours}) → vehicleId|null
 //   from: gate node id; stops: [nodeId,...]; returns null if from is unknown/disconnected
-stats() → object                        // counts by kind/state, avg speed
+stats() → object                        // {vehicles, drawCalls, bodyPools, wheels, seats}
+edgeUsage(id) → {today, yesterday, usage}   // how busy a road is, see below
 graphBackend() → 'roads' | 'fallback'
 ```
 
@@ -43,6 +43,7 @@ graphBackend() → 'roads' | 'fallback'
 |---|---|---|
 | `vehicle:spawned` | emits | `{id}` |
 | `vehicle:despawned` | emits | `{id}` |
+| `sim:day` | consumes | starts a new day of road-use counts |
 | `visitor:sighting` | emits | `{species, vehicleId, distance}` (tours only; feeds `simulation`) |
 | `audio:play` / `engine()` | emits | dust puffs via `effects.spawnDust`, engine loops via `audio` |
 
@@ -66,6 +67,7 @@ The `close` and `night` hero trucks are pinned (`_state = 'stopped'`, like `sigh
 
 ## Measured
 
+* **Historical:** both entries predate the 2026-12-23 vehicle models; not re-measured.
 * `close` preset: **106 draw calls, 0 console errors** (wave-2 integration review, independently
   re-checked 2026-09-04). Re-verified 2026-09-25 on the real GPU (ANGLE D3D11, 1280×720, seed 1,
   default settle): `close` 108 draws / 3.19 M tris, `night` 130 draws / 3.06 M tris, 0 console
@@ -92,46 +94,21 @@ and tools' road-use overlay.
 
 * **Open game viewer, 2026-12-24.** The safari truck is the vinish.dev pickup cut open, with rows of 3, 3 and 2:
   the driver and all 8 bookable seats are drawn. It has no canopy on purpose, because the game camera looks down.
-  Every guest is the same seated man; only shirt, hat and skin colours and a small turn differ. The gaps below
-  about canopies and bench seats describe the procedural fallback. Vehicles have no far LOD.
+  Every guest is the same seated man; only shirt, hat and skin colours and a small turn differ. Vehicles have no far LOD.
 
 * **`overview`'s default camera (430 m) makes vehicles nearly invisible** — verification was
   repeatedly misread as "nothing renders" before the `close` preset settled it. The preset's
   framing is a legitimate presentation flaw, not a rendering bug; a closer default or a labelled
   inset would fix it. Not yet changed.
-* Ambient vehicles never sight-stop (only tours do); they also despawn/respawn around the player
-  rather than running schedules.
-* Passengers are seated figures (torso, shoulders/arms, sphere head, a wide-brim hat merged into
-  every clothing instance) — but every passenger shares the **same** hat silhouette, tinted by their
-  own clothing colour rather than an independent hat palette (all instances of the clothing pool draw
-  one merged geometry, so a passenger-by-passenger hat-vs-no-hat or cap-vs-bush-hat choice would need
-  a second pool, which the module's draw-call budget has no headroom for — see `stats()` above). No
-  head turn toward animals on a sighting (`_sightYaw` is computed but not applied to the heads), no
-  boarding animation, no individual visitors entering/leaving buildings.
-* **Integrator re-check on the current pipeline (2026-09-25):** the builder session that made the
-  changes below worked from a stale pre-iteration-1 checkout, so its screenshots predate the
-  exposure-neutral effects chain. Re-shot on current `main`: hubs/lug bosses, hats, bull bar, canopy
-  trim and the night taillights (small red glows at the rear, `traffic-night-21_5.png`) all read; the
-  **body paint still reads as brown with a heavy speckle rather than clean khaki**
-  (`traffic-close-16_5.png`) — partly fixed, not done.
-* **Close-range fit and finish, addressed this round (critic round 4 #3/#4), with some corners cut:**
-  the `traffic:paint` fleck used a box's default `[0,1]` UV regardless of size, so a 6 m panel showed
-  the same low-frequency noise as a 0.3 m seat — stretched into a "wood grain" look. Fixed by mapping
-  box UVs to real metres (`scaleBoxUV` in `build.js`) and raising the bake frequency so even thin
-  panels (the 0.16 m chassis rail) show several cycles instead of a banded gradient. The safari cab
-  now has a framed, glazed windscreen and a bull bar; wheels have a dished hub with 6 lug bosses
-  (darkened for contrast against the rim — the geometry was there in an earlier attempt but too subtle
-  to read against a same-tone rim); the canopy is thicker with a dark edge-trim lip and a canvas tint
-  distinct from the painted body; taillights (and headlights, which share the same lamp geometry) got
-  wrap-around side wings so they read from a 3/4 angle, not just dead-on. **Not done:** only the
-  safari's cab got the window-frame/bull-bar treatment — `ranger`/`minibus`/`service` cabs are
-  unchanged; the paint fleck is procedural noise tuned by eye against screenshots, not a PBR paint
-  scan; the wheel dish is a stylised shape, not a real rim profile.
-* About 5 draw calls per vehicle when kinds do not share pools (15 for 3 vehicles of 3 kinds) — inside
-  the module budget, above the spec's ≤3-per-vehicle guidance.
+* Ambient vehicles never sight-stop (only tours do), appear and vanish at random points on the roads, and run no schedules.
+  Nothing in the game calls `setDensity()`, so the live park has none: its only vehicles are the demo's four tours, and each
+  of those despawns for good when it gets back to the gate (`tours.js` `stepTours`).
+* No boarding animation, and no individual visitors entering or leaving buildings. On a sighting the guests turn as whole
+  figures toward the animal (`vehicle.js` `poseVehicle`), not their heads alone.
+* Several draw calls per vehicle when kinds do not share pools: each kind and colour is a body of 4 materials, plus 6 shared
+  wheel, lamp and guest draws (`VehicleKit.stats()`). Above the spec's ≤3-per-vehicle guidance.
 * No vehicle–animal collision avoidance beyond slowing: a truck stops near a herd only on tour
   sight-stops; ambient trucks drive through anything (roads only, so in practice they miss animals).
-* No dust settling/puddles after rain stops; dust rate scales with speed only.
+* No dust settling/puddles after rain stops: any vehicle moving faster than 1.2 m/s on dirt raises dust at a fixed rate, wet or
+  dry.
 * Engine sound is one diesel loop per vehicle (see audio README); no gear shifts.
-* This README replaced a one-line DRAFT left when the original builder's documentation was cut short
-  (API spend limit); the code is the builder's, unmodified.

@@ -5,7 +5,7 @@ fidelity to SimSafari (1998). No rendering of its own (its group stays empty; dr
 whatever else is on screen). Habitat quality per species, animal happiness driving births/deaths/
 migration, visitor arrivals driven by reputation and price, the full income/expense ledger, staff
 morale, village prosperity, seeded events and poaching risk. Runs at a fixed 10 ticks per game-hour;
-time speed 0/1/3/10 comes from `world.time`.
+time speed 0/1/3/10 comes from `world.time`. It also owns the calendar and the weather (see "Seasons and weather").
 
 ## How it works
 
@@ -94,7 +94,11 @@ removeSaltLick(id) → boolean / listSaltLicks() → [{id, x, z, radius, strengt
 sprayLocusts(x, z, radius=48) → {ok, swarms, ha, cost}
                                                   // Wave P5: cuts swarm density in the disc by
                                                   //   80 %, $180/ha via spend(…, 'spray')
-speed(n) / reset(seed) / runDays(n) / markStart()
+speed(n) / reset(seed) / runDays(n) / markStart()   // speed takes the top bar's multiplier: 1 is 0.05
+                                                  //   game-hours per real second
+firebreak(x0, z0, x1, z1, width=12) / waterDrop(x, z, radius=32) → {ok, cells, ha, cost}
+fireStats() → {burning, burntHa, wetCells, fires, version}        // Wave P2
+locusts                                           // the locust manager (read-only use)
 plant(type, x, z, radius, cover=0.25)             // plant a core/Plants.js id in a disc: cells get
   → {ok, cost, cells, ha}                         //   cover ≥ min(cover, maxCover) on prepared ground
                                                   //   (site ≥ 0.8); charges cost × ha via
@@ -200,6 +204,8 @@ the real herd — not a ledger-only phantom (that mismatch is exactly what the o
 punished; the regression tests in test.mjs pin it).
 
 ## Measured
+
+**Historical.** Everything below down to "Seasons and weather" was measured on the always-dry park (before 2026-12-25).
 
 ### P1 follow-ups (integrator, 2026-09-26; seed 1, live park, SwiftShader)
 
@@ -549,8 +555,6 @@ which only shows it. Before, the live game read the season from `environment`, w
   * **Mission fires pick their site near a stream-chosen building** (70 m out, random bearing) — a
     fire season should threaten something. A building standing on bare/impervious ground can yield a
     0-cell ignition; the mission then falls back to the deterministic fuel-richest site.
-  * **`in-the-black` is a thin mission** on the current demo park (idle $791,777 vs replay $838,521 —
-    the trim-one-reanger lever); see docs/requests/p3.md for the measurement table and proposals.
   * No `mission:started` event (spec lists exactly progress + completed; the park's start toast
     covers the feedback).
   * Biodiversity plantRichness costs one flat pass over the cover array per day (~41 k float adds,
@@ -565,14 +569,10 @@ which only shows it. Before, the live game read the season from `environment`, w
   * **A pride reduced to one lion never recovers on its own** (found while testing the stability
     fix): births need `n ≥ 2`, so an organic poaching event that kills 2 of 3 lions leaves a
     healthy, happy, permanently solitary lion (measured: seed 72, poachers on day 33, lion held at
-    1 with happiness 0.73 for 700 days). The player's answer is buying a second lion; the game
-    could instead let a lone animal migrate or be relocated — not done this change.
+    1 with happiness 0.73 for 700 days). The player's answer is buying a second lion or, since 2026-12-24, moving one in
+    from another habitat; the game does nothing by itself.
   * **No insectivores** among our 12 species, so the original's "insects come free with grass/shrub
     cover" rule does not apply this wave.
-  * **Overgrazing floor added after merge** (`VEG.rootReserve` 0.1, see P1 follow-ups). Previously: Cover can be grazed to 0, and grass only regrows from neighbours,
-    so an overstocked habitat never recovers until the herd shrinks. The demo's River Wetland does
-    exactly this (see Measured). A root-reserve floor (e.g. ≥ 10 % of the site ceiling) would be more
-    realistic. It was not added this wave because it would need another full harness run.
   * **Herbivores over their food capacity only get unhappy** (the existing over-capacity happiness
     penalty, then migration or unhappy mortality). There is no starvation death for them. Predators
     do starve (0.03/day per animal over capacity; 0.08 at merge), because happiness alone stalled lions at exactly
@@ -608,10 +608,5 @@ which only shows it. Before, the live game read the season from `environment`, w
   only `traffic`'s vehicles are individually simulated.
 * Poaching risk is a ranger-staffing probability that removes animals and emits events — no poacher
   agents to spot or intercept.
-* `speed(n)` takes the top bar's multiplier (1 / 3 / 10; 1 is 0.05 game-hours per real second). Until 2026-12-25 it passed `n` on
-  raw and, called last by `ui`, ran every speed 20 times too fast.
 * `runDays(n)` fast-forwards the daily loop but not animations/particles (they are other modules'
   concern); screenshots mid-`runDays` show the correct state, not the correct motion.
-* README (this file) written 2026-09-05 by the integrator after the original builder was killed by
-  an API spend limit before documentation; the code itself is the builder's, unmodified except the
-  `optional` list restored from its `TEMP` screenshot-isolation state (see index.js).
