@@ -494,7 +494,8 @@ function restoreAll(data) {
   for (const h of [...S.herds.values()]) if (!h.members.length) S.herds.delete(h.id);
   // parks saved before herds had a habitat: it is the one round their home, and those that strayed walk back to it
   for (const h of S.herds.values()) {
-    if (h.habitat === undefined) h.habitat = habitatAt(h.home.x, h.home.z);
+    if (h.habitat !== undefined) continue;
+    h.habitat = habitatAt(h.home.x, h.home.z);
     for (const m of h.members) if (h.habitat && habitatAt(m.x, m.z) !== h.habitat) m._out = true;
   }
   S.nextHerd = data.nextHerd;
