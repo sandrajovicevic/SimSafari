@@ -1,8 +1,10 @@
 // Right-hand selection panel: animal / building / habitat / road details read from world.* and module APIs.
 import { el, clear, fmtMoney, fmtInt, fmtPct, fmtDist, fmtArea, titleCase, clamp01, scoreColor } from './dom.js';
-import { icon, animalIconName } from './icons.js';
+import { icon, hasIcon, animalIconName } from './icons.js';
 import { speciesFacts, BUILDINGS } from './species.js';
 import { PLANTS } from '../../core/Plants.js';
+
+const TIER_NAMES = { tent: 'All tented camps', cottage: 'All cottages', lodge: 'All lodges' };
 
 const NEEDS = [
   { k: 'food', name: 'Food', icon: 'food' },
@@ -58,10 +60,31 @@ export function createSidePanel(root, s) {
   }
 
   const deselect = () => {
-    s.ctx.events.emit('selection:clear', {});
+    s.ctx.events.emit('selection:clear', {});   // tools owns the selection
     if (!s.ctx.modules.get('tools')) { s.world.selection.kind = null; s.world.selection.id = null; }
     hide();
   };
+
+  // ---------- following an animal ----------
+  const chase = { id: null, x: 0, z: 0, btn: null };
+  function setFollow(a) {
+    chase.id = a ? a.id : null;
+    if (a) { focusAt(a.x, a.z, 32, 18); chase.x = s.ctx.rig.target.x; chase.z = s.ctx.rig.target.z; }
+    markFollow();
+  }
+  function markFollow() {
+    if (!chase.btn) return;
+    const on = chase.id !== null;
+    chase.btn.classList.toggle('on', on);
+    chase.btn.lastChild.textContent = on ? 'Following' : 'Follow';
+  }
+  /** Every frame: keep the camera on the animal until the player moves the camera. Turning and zooming keep following. */
+  function follow() {
+    if (chase.id === null) return;
+    const a = s.world.animals.get(chase.id), t = s.ctx.rig.target;
+    if (!a || Math.abs(t.x - chase.x) > 0.01 || Math.abs(t.z - chase.z) > 0.01) { setFollow(null); return; }
+    t.x = chase.x = a.x; t.z = chase.z = a.z;
+  }
 
   // ---------- renderers ----------
   function renderAnimal(id) {
@@ -104,8 +127,9 @@ export function createSidePanel(root, s) {
       fact(f.activity === 'night' ? 'moon' : 'sun', 'Active', f.activity === 'night' ? 'Night' : 'Day'),
     ), f.desc ? el('p.desc', { text: f.desc, style: 'margin:8px 0 0' }) : null));
 
-    body.appendChild(el('div.actions', null,
-      el('button.btn.primary', { 'data-tip': 'Move the camera to this animal', onclick: () => focusAt(a.x, a.z, 32, 18) }, icon('focus'), 'Follow'),
+    chase.btn = el('button.btn.primary', { 'data-tip': 'The camera stays with this animal until you move it or press Esc', onclick: () => setFollow(chase.id === id ? null : s.world.animals.get(id)) }, icon('focus'), el('span', { text: 'Follow' }));
+    markFollow();
+    body.appendChild(el('div.actions', null, chase.btn,
       el('button.btn', { 'data-tip': 'Open the field guide on this species', onclick: () => s.api.openPanel('guide', { species: a.species }) }, icon('book'), 'Guide'),
       el('button.btn', { 'data-tip': 'Then click in the habitat it should live in', onclick: () => s.requestTool('animal.move', { id }, { name: 'Move ' + f.name, icon: 'paw' }) }, icon('pin'), 'Relocate'),
       el('button.btn.danger', { 'data-tip': 'Sell to another park for ' + fmtMoney(s.ctx.modules.get('tools')?.salePrice?.(a.species) ?? f.cost * 0.6), onclick: () => s.ctx.events.emit('tool:request', { tool: 'animal.sell', options: { id } }) }, icon('coin'), 'Sell')));
@@ -115,28 +139,54 @@ export function createSidePanel(root, s) {
   function renderBuilding(id) {
     const b = s.world.buildings.get(id);
     if (!b) return false;
-    const cat = BUILDINGS.find((x) => x.type === b.type);
-    let info = null;
-    try { info = s.ctx.modules.get('buildings')?.info?.(id) || null; } catch {}
-    const name = b.name || info?.name || cat?.name || titleCase(b.type);
-    setHeader(cat?.icon || 'building', name, titleCase(b.state || 'operating') + ' · ' + Math.round(b.w || cat?.w || 0) + ' × ' + Math.round(b.d || cat?.d || 0) + ' m', deselect);
+    // the live catalogue is what the simulation charges; ui's own list only serves the showcase without buildings
+    let cat = null;
+    try { cat = s.ctx.modules.get('buildings')?.getType?.(b.type) || null; } catch {}
+    cat ||= BUILDINGS.find((x) => x.type === b.type);
+    const ruin = b.state === 'burnt', drawn = b.state;
+    const name = b.name || cat?.name || titleCase(b.type);
+    const state = ruin ? 'Burned down' : b.state === 'construction' || b.state === 'building' ? 'Under construction' : 'In service';
+    setHeader(hasIcon(cat?.icon) ? cat.icon : hasIcon(b.type) ? b.type : 'building', name, state + ' · ' + Math.round(b.w || cat?.w || 0) + ' × ' + Math.round(b.d || cat?.d || 0) + ' m', deselect);
     clear(body); live = [];
-    const staff = b.staff ?? cat?.staff ?? 0, staffMax = info?.staffMax ?? cat?.staff ?? staff;
-    const visitors = b.visitors ?? 0, cap = info?.capacity ?? b.capacity ?? Math.max(1, visitors);
-    const upkeep = info?.upkeep ?? cat?.upkeep ?? 0;
-    const occ = barRow('visitors', 'Occupancy', cap ? visitors / cap : 0, { color: 'var(--info)' });
-    const st = barRow('staff', 'Staffing', staffMax ? staff / staffMax : 1, { color: 'var(--accent)' });
-    body.appendChild(section('Operation', null, occ, st,
-      el('div.kv', null, el('span.muted', { text: 'Visitors now' }), el('b', { text: fmtInt(visitors) + ' / ' + fmtInt(cap) })),
-      el('div.kv', null, el('span.muted', { text: 'Staff' }), el('b', { text: fmtInt(staff) + ' / ' + fmtInt(staffMax) })),
-      el('div.kv', null, el('span.muted', { text: 'Upkeep' }), el('b', { text: fmtMoney(upkeep) + ' / day' })),
-      el('div.kv', null, el('span.muted', { text: 'Income today' }), el('b.good', { text: fmtMoney(info?.incomeToday ?? b.income ?? 0) }))));
-    live.push(() => { const c = s.world.buildings.get(id); if (c) occ._set(cap ? (c.visitors || 0) / cap : 0); });
-    if (cat?.desc || info?.desc) body.appendChild(section('About', null, el('p.desc', { text: info?.desc || cat.desc, style: 'margin:0' })));
+    live.push(() => { const c = s.world.buildings.get(id); if (c && c.state !== drawn) show('building', id); });   // burned down or rebuilt meanwhile
+    if (ruin) {
+      const cost = s.rebuildCosts?.[id];
+      body.appendChild(section('Ruin', 'heat',
+        el('div.ev.error', null, icon('error'), 'This building burned down. It does nothing for the park and costs no upkeep.'),
+        cost != null ? el('div.kv', null, el('span.muted', { text: 'Rebuilding costs' }), el('b', { text: fmtMoney(cost) })) : null,
+        el('p.desc', { text: 'It is rebuilt by itself about a week after the fire, once the park can pay for it.', style: 'margin:6px 0 0' })));
+    } else {
+      if (cat) body.appendChild(section('Operation', null,
+        el('div.kv', { 'data-tip': 'Paid every day. Badly kept buildings cost more' }, el('span.muted', { text: 'Upkeep' }), el('b', { text: fmtMoney(cat.upkeep ?? 0) + ' / day' })),
+        cat.beds ? el('div.kv', null, el('span.muted', { text: 'Beds here' }), el('b', { text: fmtInt(cat.beds) })) : null));
+      const rooms = cat?.tier ? lodgingSection(cat.tier) : null;
+      if (rooms) body.appendChild(rooms);
+      if (cat?.desc) body.appendChild(section('About', null, el('p.desc', { text: cat.desc, style: 'margin:0' }), cat.effect ? el('p.desc', { text: cat.effect, style: 'margin:6px 0 0' }) : null));
+    }
+    const refund = s.ctx.modules.get('tools')?.prices?.().bulldozeRefundFrac ?? 0.5;
     body.appendChild(el('div.actions', null,
       el('button.btn.primary', { onclick: () => focusAt(b.x, b.z, 70, 30) }, icon('focus'), 'Focus'),
-      el('button.btn.danger', { 'data-tip': 'Demolish (50% refund)', onclick: () => s.ctx.events.emit('tool:request', { tool: 'bulldoze', options: { id } }) }, icon('bulldoze'), 'Demolish')));
+      el('button.btn.danger', { 'data-tip': ruin ? 'Clear the ruin. It pays nothing' : `Demolish for a refund of ${fmtMoney((b.cost ?? cat?.cost ?? 0) * refund)}`, onclick: () => s.ctx.events.emit('tool:request', { tool: 'bulldoze', options: { id } }) }, icon('bulldoze'), ruin ? 'Clear ruin' : 'Demolish')));
     return true;
+  }
+
+  /** Beds are let per kind of building, not per building, so the numbers are for all of them together. */
+  function lodgingSection(tier) {
+    const read = () => { try { return s.ctx.modules.get('simulation')?.getLodging?.()?.[tier]; } catch { return null; } };
+    if (!(read()?.beds > 0)) return null;
+    const guests = el('b'), closed = el('b'), income = el('b');
+    const shut = el('div.kv.bad', { 'data-tip': 'Nobody makes these beds up. Hire lodge staff in Park management (P)' }, el('span.muted', { text: 'Beds closed' }), closed);
+    const update = () => {
+      const L = read(); if (!L) return;
+      guests.textContent = `${fmtInt(L.occupied)} of ${fmtInt(L.beds)} beds`;
+      const n = L.beds - (L.open ?? L.beds);
+      shut.hidden = n <= 0; shut.style.display = n > 0 ? '' : 'none'; closed.textContent = `${fmtInt(n)}, too few staff`;
+      income.textContent = fmtMoney(L.revenue) + ' / day';
+    };
+    update(); live.push(update);
+    return section((TIER_NAMES[tier] || 'All rooms') + ' together', 'lodge',
+      el('div.kv', null, el('span.muted', { text: 'Guests' }), guests), shut,
+      el('div.kv', null, el('span.muted', { text: 'Room income' }), income));
   }
 
   function renderHabitat(id) {
@@ -186,9 +236,12 @@ export function createSidePanel(root, s) {
       el('div.kv', null, el('span.muted', { text: 'Vehicles today' }), today),
       el('div.kv', null, el('span.muted', { text: 'Comfort' }), el('b', { text: { dirt: 'Bumpy', gravel: 'Good', paved: 'Smooth' }[e.kind] || 'Bumpy' })),
       el('div.kv', null, el('span.muted', { text: 'Upkeep' }), el('b', { text: fmtMoney(len / 1000 * perKm) + ' / day' }))));
+    const q = s.ctx.modules.get('tools')?.upgradeQuote?.(id);
+    const up = q ? el('button.btn', { 'data-tip': `Turn all ${fmtDist(q.length)} of it into a ${q.to} road, where it lies`, onclick: () => s.ctx.events.emit('tool:request', { tool: 'road.upgrade', options: { id } }) },
+      icon(q.to === 'paved' ? 'roadPaved' : 'roadGravel'), `Upgrade to ${q.to} · ${fmtMoney(q.cost)}`) : null;
     body.appendChild(el('div.actions', null,
       el('button.btn.primary', { onclick: () => { const p = e.points || []; const m = p.length >= 2 ? Math.floor(p.length / 4) * 2 : 0; focusAt(p[m] ?? 0, p[m + 1] ?? 0, 90, 30); } }, icon('focus'), 'Focus'),
-      el('button.btn', { onclick: () => s.requestTool('road.paved', null, { name: 'Paved road', icon: 'roadPaved' }) }, icon('roadPaved'), 'Upgrade'),
+      up,
       el('button.btn.danger', { onclick: () => s.ctx.events.emit('tool:request', { tool: 'bulldoze', options: { id } }) }, icon('bulldoze'), 'Remove')));
     return true;
   }
@@ -248,17 +301,18 @@ export function createSidePanel(root, s) {
   function show(kind, id) {
     const ok = kind === 'animal' ? renderAnimal(id) : kind === 'building' ? renderBuilding(id) : kind === 'habitat' ? renderHabitat(id) : kind === 'road' ? renderRoad(id) : false;
     if (!ok) { hide(); return false; }
+    if (kind !== 'animal' || chase.id !== id) setFollow(null);
     current = { kind, id };
     node.hidden = false;
     body.scrollTop = 0;
     return true;
   }
-  function hide() { current = null; node.hidden = true; live = []; }
+  function hide() { current = null; node.hidden = true; live = []; setFollow(null); }
   function refresh() { if (!current) return; for (const f of live) { try { f(); } catch {} } }
   function isOpen() { return !!current; }
   function currentSel() { return current; }
 
-  return { el: node, show, hide, refresh, isOpen, current: currentSel, dispose() { node.remove(); } };
+  return { el: node, show, hide, close: deselect, follow, refresh, isOpen, current: currentSel, dispose() { node.remove(); } };
 }
 
 function shortId(id) { const m = String(id).match(/(\d+)$/); return m ? '#' + m[1] : String(id); }

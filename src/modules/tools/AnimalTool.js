@@ -18,7 +18,7 @@ function relocate(ctx, S, ground) {
   if (!inHabitat(ctx, ground, 'Click inside a habitat to move the animal there')) return;
   const from = { x: a.x, z: a.z }, to = { x: ground.x, z: ground.z };
   if (!animals.relocate(id, to.x, to.z)) return;
-  const go = (p) => (ctx2) => ctx2.modules.get('animals')?.relocate(id, p.x, p.z);
+  const go = (p) => (ctx2) => !!ctx2.modules.get('animals')?.relocate(S.liveAnimal(id), p.x, p.z);
   S.undo.push({ label: 'animal:move', undo: go(from), redo: go(to) });
   ctx.events.emit('tool:applied', { tool: 'animal', detail: { moved: id, species: a.species } });
   S.leave();
@@ -52,11 +52,10 @@ export const AnimalTool = {
     const ids = animals.spawn(species, x, z, 1);
     if (!ids || !ids.length) return;
     spend(ctx, cost, 'animals');
-    const state = { ids };
     S.undo.push({
       label: 'animal:release',
-      undo(ctx) { const a = ctx.modules.get('animals'); if (a) for (const id of state.ids) a.remove(id); spend(ctx, -cost, 'animals'); },
-      redo(ctx) { const a = ctx.modules.get('animals'); if (a) state.ids = a.spawn(species, x, z, 1) || []; spend(ctx, cost, 'animals'); },
+      undo(ctx) { if (!ctx.modules.get('animals')?.remove(S.liveAnimal(ids[0]))) return false; spend(ctx, -cost, 'animals'); },
+      redo(ctx) { if (!S.reviveAnimal(ids[0], species, x, z)) return false; spend(ctx, cost, 'animals'); },
     });
     ctx.events.emit('tool:applied', { tool: 'animal', detail: { species, id: ids[0], cost } });
   },

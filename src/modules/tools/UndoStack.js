@@ -2,8 +2,14 @@
 // completes (a stroke ends, a road is committed, a building is placed, ...). `undo`/`redo` on the op
 // itself perform the inverse/forward mutation through the owning module's public API wherever
 // possible; ops are free to mutate their own closure state (e.g. rewriting an id after a re-place)
-// so repeated undo/redo cycles stay consistent.
+// so repeated undo/redo cycles stay consistent. An op returns false when it found nothing to change and moved no money.
 const CAP = 64; // spec asks for >= 50
+
+/** The step found nothing to act on (the animal died, the road is gone): say so and forget the step. No money moved. */
+function gone(ctx, what) {
+  ctx.events.emit('ui:notify', { level: 'info', text: what === 'undo' ? 'Nothing left to undo there' : 'That cannot be done again' });
+  return null;
+}
 
 export class UndoStack {
   constructor(cap = CAP) {
@@ -25,7 +31,7 @@ export class UndoStack {
   undo(ctx) {
     const op = this._undo.pop();
     if (!op) return null;
-    try { op.undo(ctx); } catch (err) { ctx.log.error(`[tools] undo "${op.label}" threw`, err); }
+    try { if (op.undo(ctx) === false) return gone(ctx, 'undo'); } catch (err) { ctx.log.error(`[tools] undo "${op.label}" threw`, err); }
     this._redo.push(op);
     return op;
   }
@@ -33,7 +39,7 @@ export class UndoStack {
   redo(ctx) {
     const op = this._redo.pop();
     if (!op) return null;
-    try { op.redo(ctx); } catch (err) { ctx.log.error(`[tools] redo "${op.label}" threw`, err); }
+    try { if (op.redo(ctx) === false) return gone(ctx, 'redo'); } catch (err) { ctx.log.error(`[tools] redo "${op.label}" threw`, err); }
     this._undo.push(op);
     return op;
   }

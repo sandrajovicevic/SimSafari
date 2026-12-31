@@ -104,6 +104,19 @@ isEnabled() → bool
 * `manage.js` — top-bar staff button or `P`: ticket price, hire / let go and wages per job with today's need, and the bank loan
   (borrow or repay $50,000 at a time). It shows `simulation.getManagement()` and calls the simulation's own setters.
 
+### Panels tell the truth (2026-12-30)
+* **Building panel**: upkeep, beds and texts come from `buildings.getType(type)`; `species.js` `BUILDINGS` only serves the showcase
+  without buildings. Occupancy, visitors, staffing and income per building are gone: nothing in the game keeps them. Lodging
+  shows `simulation.getLodging()[tier]` as "All tented camps together". A burnt building says so, with the rebuild price from
+  `fire:building` (saved with the park; missing for fires in older saves), and *Clear ruin* pays nothing.
+* **X and Esc** emit `selection:clear`, which `tools` obeys. `api.closePanel()` does the same.
+* **Road panel**: *Upgrade to gravel · $X* emits `tool:request {tool:'road.upgrade', options:{id}}`; no button on a paved road.
+* **Follow** moves `ctx.rig.target` with the animal every frame until the target is moved by anything else, the panel closes or the
+  animal is gone. Turning and zooming keep following.
+* **Overlay cards** put the active tool away. No pill is shown for the select tool. **Paint** has one card per surface.
+* **Management** shows `condition` in words and a warning when `gateOpen` is false; **Camp** and the lodging section show beds
+  closed for lack of staff (`beds - open`).
+
 ## Modules consumed (all optional, all null-checked)
 
 `simulation` (top bar + report), `animals` (species panel), `buildings` (park name), `tools`

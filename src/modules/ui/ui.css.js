@@ -174,7 +174,7 @@ export const CSS = `
 .sf .tb-items-h .sp { flex: 1; }
 .sf .cards { display: flex; flex-wrap: wrap; gap: 6px; }
 .sf .card {
-  width: 108px; height: 104px; padding: 12px 6px 8px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  width: 106px; height: 104px; padding: 12px 6px 8px; display: flex; flex-direction: column; align-items: center; gap: 3px;
   background: var(--bg-3); border: 1px solid var(--line); border-radius: var(--r-s); cursor: pointer; position: relative;
   transition: background 0.12s, border-color 0.12s, transform 0.08s;
 }

@@ -28,11 +28,12 @@ export function createCamp(root, s) {
       const r = sim()?.setRoomRate?.(t, +rate.value);
       if (r != null) setText(rateV, '$' + r);
     });
-    const pct = Math.round(clamp01(L.occupancy) * 100);
+    const pct = Math.round(clamp01(L.occupancy) * 100), closed = L.beds - (L.open ?? L.beds);
     return el('div.obj-card', null,
       el('div.obj-h', null, el('span.t', null, el('b', { text: TIER_LABEL[t] ?? t }),
         el('span.chip' + (pct >= 80 ? '.good' : pct >= 45 ? '.warn' : '.bad'), { text: pct + '% full' }))),
       el('div.kv', null, el('span.muted', { text: 'Guests' }), el('b', { text: `${L.occupied} / ${L.beds} beds (demand ${Math.round(L.want)})` })),
+      closed > 0 ? el('div.kv.bad', { 'data-tip': 'Nobody makes these beds up. Hire lodge staff in Park management (P)' }, el('span.muted', { text: 'Closed, too few staff' }), el('b', { text: `${closed} beds` })) : null,
       el('div.kv', null, el('span.muted', { text: 'Revenue' }), el('b', { text: fmtMoney(L.revenue) + '/day' })),
       el('div.obj-progress', null,
         el('div.bar', null, el('i', { style: `width:${pct}%;background:${scoreColor(clamp01(L.occupancy))}` }))),

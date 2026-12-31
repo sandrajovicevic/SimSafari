@@ -2,7 +2,8 @@
 // grade warning (>12% shown red, see cursors.js), kind selector, bulldoze mode. While a path is being
 // drawn its length, price and water crossings go to ui's pill as `tool:preview`.
 import { CatmullRomCurve3, Vector3 } from 'three';
-import { COST, canAfford, pickEntity, spend } from './common.js';
+import { COST, canAfford, healZones, keepZones, pickEntity, spend } from './common.js';
+import { piecesOf, takeAway } from './roadEdit.js';
 
 const SNAP_DIST = 6;
 const DOUBLE_CLICK_MS = 320;
@@ -195,14 +196,27 @@ function commitPath(ctx, S, roads) {
   const pts = points.map((p) => [p.x, p.z]);
   const cost = roadCost(points, kind);
   if (!canAfford(ctx, cost, 'this road')) return;
+  const zones = keepZones(ctx);
   const ids = roads.addRoad(pts, kind) || [];
   if (!ids.length) { ctx.events.emit('ui:notify', { level: 'warn', text: 'That road is too short to build' }); return; } // nothing built, nothing charged
   spend(ctx, cost, 'roads');
-  const state = { ids };
+  const state = { pieces: piecesOf(roads, ids) };
   S.undo.push({
     label: 'road:add',
-    undo(ctx) { const r = ctx.modules.get('roads'); if (r) for (const id of state.ids) r.removeRoad(id); spend(ctx, -cost, 'roads'); },
-    redo(ctx) { const r = ctx.modules.get('roads'); if (r) state.ids = r.addRoad(pts, kind) || []; spend(ctx, cost, 'roads'); },
+    undo(ctx) {
+      const r = ctx.modules.get('roads');
+      const gone = r ? takeAway(r, state.pieces) : 0;
+      if (!gone) return false;
+      r.rebuild?.();   // frees the cells under the road before the zones return
+      healZones(ctx, zones);
+      spend(ctx, -cost * gone, 'roads');   // the player gets back what really went
+    },
+    redo(ctx) {
+      const r = ctx.modules.get('roads'), again = r?.addRoad(pts, kind) || [];
+      if (!again.length) return false;
+      state.pieces = piecesOf(r, again);
+      spend(ctx, cost, 'roads');
+    },
   });
   ctx.events.emit('tool:applied', { tool: 'road', detail: { kind, points: points.length, cost: +cost.toFixed(0), ids } });
 }

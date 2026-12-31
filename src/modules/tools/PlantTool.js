@@ -38,8 +38,8 @@ export const PlantTool = {
     const state = { token: res.undo };
     S.undo.push({
       label: 'plant',
-      undo(ctx) { const s2 = ctx.modules.get('simulation'); if (s2 && state.token) s2.unplant(state.token); },
-      redo(ctx) { const s2 = ctx.modules.get('simulation'); const r2 = s2?.plant(type, x, z, radius, cover); state.token = r2?.ok ? r2.undo : null; },
+      undo(ctx) { const s2 = ctx.modules.get('simulation'); if (!s2 || !state.token) return false; s2.unplant(state.token); },
+      redo(ctx) { const s2 = ctx.modules.get('simulation'); const r2 = s2?.plant(type, x, z, radius, cover); state.token = r2?.ok ? r2.undo : null; return !!state.token; },
     });
     S.plantQuote.key = ''; // cells now planted: re-quote
     ctx.events.emit('tool:applied', { tool: 'plant', detail: { plant: type, cells: res.cells, ha: res.ha, cost: Math.round(res.cost) } });
