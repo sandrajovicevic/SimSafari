@@ -153,7 +153,7 @@ inspect it.
 ### Your first ten minutes
 
 1. **Look around.** Pan with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, turn with the right mouse button, zoom
-   with the wheel. Watch a truck set off from the gate.
+   with the wheel. Trucks leave the gate from 7:00 to 16:00 while visitors are in the park.
 2. **Check your animals.** Click one to see how happy it is and what it needs, then click the ground inside a habitat to
    see that habitat's quality. The lowest score is where to start.
 
@@ -188,6 +188,8 @@ flowchart TB
 
 - **Habitat quality** depends on grass, trees, water, space, cover and how close the predators are. Each species wants a
   different mix.
+- **Animals live in their habitat.** They stay inside its fence and walk to the river or a pump to drink. A habitat with
+  neither leaves them thirsty and unhappy.
 - **Happy animals breed.** Unhappy ones stop breeding, and after three bad days in a row they start to leave.
 - **Space and food set the limit.** A habitat supports only as many animals as its land and plants can feed.
 - **Predators need prey in the same habitat.** Lions eat zebra, wildebeest, buffalo, impala and warthog. Cheetahs eat
@@ -216,7 +218,7 @@ Press <kbd>G</kbd> to pick one. Each has a deadline and awards up to three stars
 | Event | What happens | What you can do |
 |---|---|---|
 | Drought | Water shrinks and thirsty species suffer first | Add water pumps; plant drought-hardy species |
-| Wildfire | Burns plants and buildings in the dry season | <kbd>8</kbd>: cut a firebreak or drop water |
+| Wildfire | Burns plants and buildings in the dry season. A burnt building is rebuilt for 40% of its price when you can afford it | <kbd>8</kbd>: cut a firebreak or drop water |
 | Locusts | Eat grass and shrubs after a drought breaks | <kbd>9</kbd>: spray the swarm |
 | Disease | One species falls ill and vet costs rise | Build a veterinary clinic and avoid overcrowding |
 | Poachers | Kill valuable animals | Hire rangers and build a ranger station. The liaison warns you when the risk rises |
@@ -285,7 +287,9 @@ Grass spreads quickly, shrubs slowly and trees very slowly.
 | Toilets | $21,000 | $140 | Happier visitors. Two count |
 | Car Park | $42,000 | $160 | Less crowding on busy days |
 
-Select a building and press *Demolish* to get half its price back.
+Select a building and press *Demolish* to get half its price back. A burnt ruin pays nothing.
+
+Select a dirt or gravel road to upgrade it where it lies; the button shows the price.
 
 </details>
 
@@ -339,7 +343,7 @@ load the park. An import is always added as a new save and never replaces one.
 |---|---|---|
 | <kbd>1</kbd> | Terrain | Hold and drag to raise, lower, flatten, smooth or paint |
 | <kbd>2</kbd> | Roads | Click to add points. **Double-click or press <kbd>Enter</kbd> to finish.** <kbd>Backspace</kbd> removes the last point. *Bulldoze* removes roads and buildings |
-| <kbd>3</kbd> | Zones | Hold and drag to paint. Habitats fence themselves |
+| <kbd>3</kbd> | Zones | Hold and drag to paint, for $94 a hectare. Habitats fence themselves |
 | <kbd>4</kbd> | Buildings | Click to place, <kbd>R</kbd> to rotate |
 | <kbd>5</kbd> | Animals | Click inside a habitat to release one animal |
 | <kbd>6</kbd> | Plants | Click to plant a patch |
@@ -481,14 +485,16 @@ The ones that play the game need a browser: run `npx playwright install chromium
 Every module also has a showcase you can open on its own, for example
 `http://127.0.0.1:5173/?module=animals&preset=overview`.
 
-Lint, build and the simulation tests run on every pull request.
+Lint, build and the simulation, animal and park file tests run on every pull request.
 
 ## Known limitations
 
 - **Only tested in Chromium** (the engine of Chrome and Edge). Firefox and Safari are untested; reports are welcome.
 - **Desktop only.** There is no touch or small-screen layout.
 - **Frame rate hasn't been measured across graphics cards.** Reports are very welcome.
-- **Visual rough edges.** Cliff tops are jagged, and all truck guests share one body model.
+- **Visual rough edges.** Trucks turn round on the spot and appear and vanish at the gate, animals drink across the river
+  fence, and all truck guests share one body model.
+- **Births and deaths are easy to miss.** Newborns arrive full-size, and an animal that dies simply disappears.
 
 ## Contributing
 
