@@ -60,13 +60,5 @@ export function layAgain(roads, piece) {
   return roads.addRoad(pts, piece.kind, piece.width) || [];
 }
 
-/** Change the surface of a standing road. roads has no call for this. Removing the edge and adding it again would strand
- *  every truck on it (traffic keeps the edge id), so the live record roads hands out is changed and roads told to redraw.
- *  Requested: roads.setKind(id, kind). It is used as soon as it exists. */
-export function setKind(ctx, roads, edge, kind, width = roads.KINDS?.[kind]?.width ?? edge.width) {
-  if (roads.setKind) return roads.setKind(edge.id, kind, width) !== false;
-  edge.kind = kind; edge.width = width;
-  ctx.world.roads.version++;
-  roads.rebuild?.();
-  return true;
-}
+/** Change the surface of a standing road: it keeps its id, so trucks on it drive on. */
+export function setKind(ctx, roads, edge, kind, width) { return roads.setKind(edge.id, kind, width); }

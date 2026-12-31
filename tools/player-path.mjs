@@ -163,6 +163,39 @@ const flat = c - await cash();
 check('flattening is charged by area, not by how long it takes', flat > 100 && flat < 400, flat);
 await page.keyboard.press('Escape');
 
+// ---- panels, selection and undo
+await ev(() => { window.__SIM__.world.economy.cash = 400000; });
+const pick = (kind, id) => ev(([k, i]) => window.__T.m('tools').select(k, i), [kind, id]);
+const lodge = await ev(() => [...window.__SIM__.world.buildings.values()].find((b) => b.type === 'lodge').id);
+await pick('building', lodge); await frames(2);
+check('the building panel shows the upkeep the park pays', /\$1,850/.test(await page.locator('.side').innerText()));
+await page.locator('.side button[data-tip="Close"], .side .btn.ghost').first().click(); await frames(1);
+await page.keyboard.press('Delete'); await page.keyboard.press('Delete'); await frames(1);
+check('a building whose panel was closed is not demolished by Delete', await ev((id) => window.__SIM__.world.buildings.has(id) && !window.__SIM__.world.selection.id, lodge));
+
+const roadCount = () => ev(() => window.__T.m('roads').edges().size), edges0 = await roadCount();
+c = await cash();
+const track = await ev(({ x, z }) => { const T = window.__T.m('tools'); T.activate('road', { kind: 'dirt', bulldoze: false }); return [[x, z + 40], [x + 60, z + 40], [x + 30, z + 40], [x + 30, z + 80]]; }, open);
+for (const [a, b] of [[0, 1], [2, 3]]) { await clickMap(...track[a]); await page.waitForTimeout(400); await clickMap(...track[b]); await page.keyboard.press('Enter'); await frames(3); }
+const edges1 = await roadCount();
+await page.keyboard.press('Escape');
+await page.keyboard.press('Control+z'); await frames(2); await page.keyboard.press('Control+z'); await frames(2);
+check('undoing a road and its branch removes both and returns the money', edges1 >= edges0 + 3 && await roadCount() === edges0 && near(await cash(), c, 2), `${edges0} → ${edges1} → ${await roadCount()} roads, ${Math.round(await cash() - c)}`);
+
+const gravel = await ev(() => [...window.__T.m('roads').edges().values()].find((e) => e.kind === 'gravel').id);
+await pick('road', gravel); await frames(2);
+const upgrade = page.locator('.side .btn', { hasText: 'Upgrade' }), upText = await upgrade.innerText();
+c = await cash(); await upgrade.click(); await frames(3);
+check('Upgrade paves the road in place for the price on the button', await ev((id) => window.__T.m('roads').getEdge(id)?.kind, gravel) === 'paved' && near(c - await cash(), Number(upText.match(/\$([\d,]+)/)[1].replace(/,/g, '')), 1), upText);
+await page.keyboard.press('Escape');
+
+await (await openCard('1', /^raise/i)).click();
+await (await openCard('7', /Habitat quality/)).click();
+const h0 = await ev(({ x, z }) => window.__SIM__.world.getHeight(x, z), open);
+await clickMap(open.x, open.z); await frames(3);
+check('with an overlay chosen, a click no longer raises the ground', await ev(({ x, z }) => window.__SIM__.world.getHeight(x, z), open) === h0);
+await page.keyboard.press('Escape');
+
 // ---- overlays
 for (const [name, mode] of [['Habitat quality', 'habitat'], ['Happiness heat', 'happiness'], ['Vegetation', 'vegetation']]) {
   await (await openCard('7', new RegExp(name))).click();
