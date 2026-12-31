@@ -163,6 +163,9 @@ inspect it.
    habitat's *Food* section shows who is short.
 4. **Add water.** Press <kbd>4</kbd> and place a *Water Pump & Trough* in any dry habitat. Lack of water is the usual
    reason a habitat scores badly.
+
+   ![Zebras drinking at a water pump](docs/images/pump.jpg)
+
 5. **Check your team.** Press <kbd>P</kbd>. If a job is short-handed, hire someone. Set your ticket price here too.
 6. **Grow the park.** Press <kbd>3</kbd> and paint a new habitat, which fences itself. Connect it with a road
    (<kbd>2</kbd>), then release animals inside it (<kbd>5</kbd>, one per click).
@@ -493,7 +496,7 @@ Lint, build and the simulation, animal and park file tests run on every pull req
 - **Desktop only.** There is no touch or small-screen layout.
 - **Frame rate hasn't been measured across graphics cards.** Reports are very welcome.
 - **Visual rough edges.** Trucks turn round on the spot and appear and vanish at the gate, animals drink across the river
-  fence, and all truck guests share one body model.
+  fence, and all truck guests share one body model. A few boulders cling to steep cliff faces.
 - **Births and deaths are easy to miss.** Newborns arrive full-size, and an animal that dies simply disappears.
 
 ## Contributing
