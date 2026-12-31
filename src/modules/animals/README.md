@@ -43,6 +43,18 @@ clips (`gltfpool.js`); the ostrich, and any species whose file fails to load, is
   machine picks graze/walk-to-water/drink/rest/socialise/flee/hunt; herds use boids-style
   cohesion/separation/alignment behind a wandering leader; predators stalk and chase when hungry, prey
   flee inside the alert radius; diurnal species sleep at night. Fully deterministic through `ctx.rng`.
+* **Habitats** (`territory.js`) — every herd has a home habitat (`herd.habitat`, copied to `animal.habitatId`, which the
+  simulation reads when it books animals). Wander targets and every step stay inside it; animals slide along the fence and
+  steer away from it, also in flight, and predators and prey ignore each other across a fence. Roads and footprints up to
+  24 m wide inside the habitat may be crossed; hippos may also use the first 12 m of the river. An animal outside walks
+  straight back. After an edit a herd keeps its habitat, else takes the one it stands in or one within 60 m, else roams free;
+  a new fence through a herd splits it. The map is rebuilt once edits pause, never per frame. Happiness uses the quality of
+  the home habitat (outside every habitat 0.4, as in the simulation).
+* **Water** — drinking places are found from the terrain (each edge cell of a habitat that touches river or pan) and at the
+  troughs of buildings with a `water` value. A herd whose Water need averages below 60 % walks there along a path map, each
+  animal to its own stretch of shore. Where no place can be reached on foot the need recovers in place as far as the
+  habitat counts as watered; in a dry habitat it falls to 0. At 3x and 10x a day is too short for the walk, so with water in
+  reach the need does not drop below about 55 %.
 * **Authored species models, current set** (2026-12-23) — 11 of 12 species (all but the ostrich) use one matching
   set by vinish.dev (CC BY 4.0), converted by `tools/convert-animals.mjs` to one skinned mesh and one material each,
   6-14 k triangles near and 2-3 k past 250 m (`far` mesh in the same file). Zebra, giraffe, rhino, cheetah and the
@@ -104,7 +116,7 @@ clips (`gltfpool.js`); the ostrich, and any species whose file fails to load, is
 
 | signature | returns | notes |
 |---|---|---|
-| `spawn(species, x, z, count = 1, opts = {})` | `string[]` | ids. `opts`: `heading`, `state`, `hold`, `sex`, `scale`, `spread`, `target:[x,z]`, `arrive`, `duration`, `herd`, `homeRadius` |
+| `spawn(species, x, z, count = 1, opts = {})` | `string[]` | ids. `opts`: `heading`, `state`, `hold`, `sex`, `scale`, `spread`, `target:[x,z]`, `arrive`, `duration`, `herd`, `homeRadius`. One animal joins a herd of its kind within 150 m in the same habitat; two or more form a herd of their own |
 | `remove(id)` | `boolean` | deferred if called during a behaviour step |
 | `relocate(id, x, z)` | `boolean` | moves one animal, keeping id, age and sex; joins a nearby herd of its kind; emits `animal:moved` |
 | `clear()` | `void` | removes every animal and any staged showcase props |
@@ -115,12 +127,12 @@ clips (`gltfpool.js`); the ostrich, and any species whose file fails to load, is
 | `guideEntry(species)` | `entry \| null` | Wave P6 field guide: `{ name, latin, summary (60–120 words), facts[3–5], diet, social, prey, predators, attracts, herd, lifespanYears }` — pure data from `guide.js`; leopard and unknown ids → null. `guideIds()` lists the 12 in table order |
 | `allSpecies()` | `string[]` | 12 ids |
 | `getHappiness(id)` | `number \| null` | 0–1; null for an id this module does not know |
-| `setHabitatQualityFn(fn)` | `void` | `fn(herdId, species) → 0..1`; auto-wired to `zoning.getHabitatQuality` when present |
+| `setHabitatQualityFn(fn)` | `void` | `fn(habitatId, species) → 0..1`; auto-wired to `zoning.getHabitatQuality` when present |
 | `nearest(x, z, r)` | `animal[]` | sorted by distance |
 | `setState(id, state, hold = 0)` | `boolean` | one of `states()`; `hold` seconds before behaviour may override |
-| `addWaterPoint(x, z, nx = 0, nz = 1)` | `void` | tells the drink behaviour where a shore is |
-| `waterPoints()` | `{x,z,nx,nz}[]` | |
-| `herds()` | `{id, species, count, home, target, intent}[]` | |
+| `addWaterPoint(x, z, nx = 0, nz = 1)` | `void` | extra shore for animals that live in no habitat (showcases); in a park the places are found automatically |
+| `waterPoints()` | `{x,z,nx,nz}[]` | added ones and those found in habitats (with `hid`) |
+| `herds()` | `{id, species, count, home, target, intent, habitat}[]` | |
 | `states()` | `string[]` | `idle graze walk run drink rest sleep alert flee stalk chase eat` |
 | `stats()` | `{animals, pools, nearInstances, farInstances, triangles, drawCallsEstimate}` | |
 
@@ -135,6 +147,9 @@ speed, state, herd, needs, happiness, age, sex`). Fields prefixed `_` are privat
 `animal:state {id, species, state}` · `animal:moved {id, species}` (after `relocate`).
 
 **Consumed:** `time:set` — re-reads the scene's sun direction for the contact-shadow decals.
+`zone:changed`, `building:placed`, `building:removed`, `road:changed`, `terrain:modified`, `terrain:ready` — rebuild the walking map.
+
+Test without a browser: `node src/modules/animals/test.mjs` (fence, drinking, dry pen, flight, strays, erased habitat, determinism, cost).
 
 ## Contact shadows
 
@@ -337,6 +352,10 @@ the 60–120-word band on the first pass; 124 checks green. The ui reads this on
    the behaviour sampling. Fine at the ~200-animal budget; would want caching well beyond that.
 8. **No juveniles, no death animation, no carcasses.** Newborns appear full-size, and predation removes the prey record immediately and
    emits `animal:died`; nothing is staged for it visually.
+10. **zoning fences the river bank too**, so animals drink with the muzzle over the wire; and a pump's own footprint is
+    fenced off as unzoned cells which the drinkers walk over.
+11. **Hungry animals graze before they follow the herd, and a failed hunt is followed by 2-4 minutes without another**;
+    prey penned with lions is still often on the run and the least happy herd of the opening park.
 9. **The staged waterhole's water colour is a flat physical material** (dark, low-saturation, a little
     clearcoat), not a shader with ripples/refraction — good enough at showcase distance, would not hold
     up in a dedicated water closeup (that is `terrain`'s water surface's job for real park water; this
