@@ -161,6 +161,7 @@ export class Simulation {
     // Wave P2 fire counters + Wave P3 mission/biodiversity state: reset() must return a run to the
     // byte-identical start (natural-fire recency and the ignition counter are part of that)
     this.seasonShift = 0;
+    this.hunted = new Map();       // habitat → animals lions caught in view, not yet set against the day's hunting
     this._fireSeenBuildings = new Set(); // burnt down and not rebuilt yet
     this.firesIgnited = 0;
     this._lastNaturalFire = -999;
@@ -221,6 +222,7 @@ export class Simulation {
   restoreState(s) {
     const w = this.world;
     // fields that saves from before 2026-12-30 lack: this game's own values must not leak into them
+    this.hunted = new Map();
     this.seasonShift = 0; this.condition = CARE.maintenanceAt; this.gateOpen = true; this._gateTold = false;
     this._fireSeenBuildings = new Set();
     // a park can come from a file: its values never replace a method or a link to the rest of the game
@@ -1152,6 +1154,7 @@ export class Simulation {
       const ratio = prey / (predators * CONST.preyPerPredatorHalf);
       const killRate = CONST.predationRate * (ratio * ratio) / (1 + ratio * ratio);
       const kills = predators > 0 && prey > 0 ? poisson(this.rng, Math.min(prey, predators * killRate)) : 0;
+      let seen = this.hunted.get(hid) || 0; // kills the player already saw: they pay for today's, the rest for later days'
       let killsLeft = kills;
       const info = { id: hid, name: h?.name || String(hid), species: {} };
       const order = SPECIES_ORDER.filter((k) => m.has(k)).concat([...m.keys()].filter((k) => !SPECIES[k]).sort());
@@ -1204,7 +1207,8 @@ export class Simulation {
         // predation share for prey
         if (killsLeft > 0 && sp.diet !== 'predator' && prey > 0 && (untabled || inDiet.has(s))) {
           const share = Math.min(killsLeft, Math.round(kills * r.n / prey));
-          d = Math.min(r.n, d + share); killsLeft -= share; predation += share;
+          const paid = Math.min(share, seen);
+          d = Math.min(r.n, d + share - paid); killsLeft -= share; seen -= paid; predation += share - paid;
         }
         // migration: 3 consecutive days under the threshold → a share leaves each day
         let l = 0;
@@ -1225,6 +1229,7 @@ export class Simulation {
           need: (DIET[s] ? DIET[s].needKg : FOOD[s]?.need) != null ? +(r.n * (DIET[s] ? DIET[s].needKg : FOOD[s].need)).toFixed(2) : null,
           born: b, died: d, left: l, unhappyDays: r.unhappyDays };
       }
+      if (seen) this.hunted.set(hid, seen); else this.hunted.delete(hid);
       habitats[hid] = info;
     }
     this.totals.born += born; this.totals.died += died; this.totals.left += left; this.totals.predation += predation;
@@ -1379,6 +1384,18 @@ export class Simulation {
     if (vis.arrivals > 0 && rng.bool(0.01 * (1.5 - this.efficiency))) {
       this._addEvent(day, { type: 'breakdown', level: 'warn', cost: 1500, text: 'A safari vehicle broke down on the loop road: $1,500 repairs' });
     }
+  }
+
+  /** May a hunt in view end in a kill? Lions in the scene hunt far more often than the calibrated rate (0.02 a day against
+   * 0.4), so a kill has to be paid for by the day's own hunting before the next one succeeds. */
+  mayCatch(hid) { return !this.hunted.get(hid); }
+
+  /** The animals module's lions caught one: it is off the books at once, as prey rather than as a runaway. */
+  noteHunted(species, hid) {
+    const r = this._rec(hid, species, false);
+    if (!r || r.n <= 0) return;
+    r.n--; r.died++; this.totals.predation++;
+    this.hunted.set(hid, (this.hunted.get(hid) || 0) + 1);
   }
 
   _killAnimals(species, n) {

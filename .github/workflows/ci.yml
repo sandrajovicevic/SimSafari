@@ -44,6 +44,9 @@ jobs:
       - name: Simulation unit tests
         run: node src/modules/simulation/test.mjs
 
+      - name: Animal behaviour tests
+        run: node src/modules/animals/test.mjs
+
       - name: Park file tests
         run: node tools/save-file.test.mjs
 

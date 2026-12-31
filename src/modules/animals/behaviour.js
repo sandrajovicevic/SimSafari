@@ -412,6 +412,15 @@ export class Behaviour {
 
   kill(pred, prey) {
     const S = this.S;
+    // how much a pride kills is the simulation's figure, and it feeds the lions by it: past that the prey slips away,
+    // and the pride is as well fed as after the hunts nobody sees
+    if (S.mayCatch && pred.habitatId && !S.mayCatch(pred.habitatId)) {
+      this.gaveUp(pred);
+      pred.needs.food = Math.max(pred.needs.food, 0.8);
+      this.setState(pred, 'rest', this.rng.range(30, 80));
+      if (prey.state !== 'flee') this.flee(prey, pred);
+      return;
+    }
     pred._prey = null;
     this.setState(pred, 'eat', this.rng.range(25, 45));
     S.remove(prey.id, 'killed');

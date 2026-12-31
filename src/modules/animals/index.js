@@ -462,7 +462,7 @@ function removeNow(id, reason = 'removed') {
   const h = S.herds.get(a.herd);
   if (h) { drop(h.members); if (!h.members.length) S.herds.delete(h.id); }
   a._spec = null;
-  S.events.emit('animal:died', { id, species: a.species, reason });
+  S.events.emit('animal:died', { id, species: a.species, reason, habitat: a.habitatId || 0 });
   return true;
 }
 
@@ -577,6 +577,7 @@ export default {
     } catch (err) { shadows = null; ctx.log.error(err); }
     try {
       const zoning = ctx.modules.get('zoning');
+      S.mayCatch = (habitat) => ctx.modules.get('simulation')?.mayCatch?.(habitat) ?? true; // looked up late: simulation starts after us
       if (zoning?.getHabitatQuality) S.qualityFn = (habitat, species) => zoning.getHabitatQuality(habitat, species);
     } catch (err) { ctx.log.warn('zoning habitat quality unavailable', err); }
     try { await loadModels(); } catch (err) { ctx.log.warn('authored models unavailable', err); }

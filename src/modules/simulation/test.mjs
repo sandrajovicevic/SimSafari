@@ -1423,6 +1423,20 @@ console.log('\nmanagement and buildings');
   assert(!said.some((t) => /gate/.test(t)), 'gate: an empty map says nothing');
 }
 
+{ // hunts the player sees are part of the simulation's hunting, not on top of it
+  const run = (watched) => { let prey = 0, eaten = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const s = makeSim(seed), hid = [...s.sim.pop.keys()].find((k) => (s.sim.pop.get(k).get('lion')?.n || 0) > 0), m = s.sim.pop.get(hid);
+      for (let d = 0; d < 60; d++) { if (watched && d % 3 === 0 && s.sim.mayCatch(hid)) { const q = ['impala', 'zebra', 'wildebeest'].find((k) => (m.get(k)?.n || 0) > 0); if (q) s.sim.noteHunted(q, hid); } s.sim.runDays(1); }
+      for (const [k, r] of m) if (k !== 'lion' && k !== 'cheetah') prey += r.n; eaten += s.sim.totals.predation;
+    } return { prey, eaten }; };
+  const a = run(false), b = run(true);
+  assert(a.eaten > 0 && b.eaten <= a.eaten + 12 && b.prey > a.prey * 0.9, `kills in view do not add up with the unseen ones (eaten ${a.eaten} unwatched, ${b.eaten} watched; prey left ${a.prey} and ${b.prey})`);
+  const s = makeSim(3), hid = [...s.sim.pop.keys()].find((k) => (s.sim.pop.get(k).get('zebra')?.n || 0) > 0), n = s.sim.count('zebra');
+  s.sim.noteHunted('zebra', hid);
+  assert(s.sim.count('zebra') === n - 1 && s.sim.pop.get(hid).get('zebra').left === 0, 'a kill in view is off the books at once and not reported as run away');
+}
+
 { // sightings made by real trucks may raise what visitors see, never lower it
   // (first day only: later, happier visitors bring more visitors, and those a little more crowding)
   const day1 = (n) => { const s = makeSim(5, {}, n ? { takeSightings: () => new Map([['zebra', n], ['lion', n]]) } : {}); s.sim.runDays(1); return s.sim.reports[0]; };
