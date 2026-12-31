@@ -1,11 +1,13 @@
 // Shared constants + small pure helpers used by every tool. No THREE objects live here except
 // scratch math — geometry helpers live in cursors.js.
+import { ZONE } from '../../core/World.js';
 
 export const COST = {
   // These are the prices on the toolbar cards (ui reads them through tools.prices()).
   terrainPerM3: 2,         // raise/lower: earth moved
   levelPerM2: 1,           // flatten/smooth: ground touched, once per stroke
   roadPerMetre: { dirt: 40, gravel: 110, paved: 260 },
+  zonePerCell: 0.15,       // painting or erasing one 4 m cell ($94 a hectare)
   animalFallback: 1500,    // only without the simulation, which owns the species price list
   animalSaleFrac: 0.6,     // share of the price another park pays
   bulldozeRefundFrac: 0.5, // fraction of build cost refunded on bulldoze
@@ -14,6 +16,33 @@ export const COST = {
 export const DELETE_CONFIRM_WINDOW = 3; // seconds a second Delete press has to land
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+/** Distance from (x,z) to a flat [x,z,...] polyline. */
+export function distToPolyline(p, x, z) {
+  let best = Infinity;
+  for (let i = 0; i < p.length - 2; i += 2) {
+    const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, l2 = dx * dx + dz * dz;
+    const t = l2 > 1e-9 ? clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1) : 0;
+    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+  }
+  return best;
+}
+
+/** The painted zones as they are now, for healZones() after an undo. */
+export function keepZones(ctx) { return ctx.world.grid.zone.slice(); }
+
+/**
+ * Whatever stands on a cell takes its zone away, and removing it leaves the cell unzoned: undoing a pump or a road inside
+ * a habitat left a hole, or cut it in two. Paint those cells as they were before the action. Cells that are still
+ * blocked, or that something else has zoned, are left alone.
+ */
+export function healZones(ctx, before) {
+  const zoning = ctx.modules.get('zoning'), zone = ctx.world.grid.zone;
+  if (!zoning?.paintCells) return;
+  const lost = {};
+  for (let i = 0; i < zone.length; i++) if (zone[i] === ZONE.NONE && before[i] !== ZONE.NONE && before[i] !== ZONE.NO_BUILD) (lost[before[i]] ||= []).push(i);
+  for (const z in lost) zoning.paintCells(lost[z], +z);
+}
 
 /** Price of one animal: the simulation's species table, which the missions are balanced on. */
 export function animalPrice(ctx, species) {

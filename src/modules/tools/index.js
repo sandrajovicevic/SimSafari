@@ -5,12 +5,13 @@ import { ZONE } from '../../core/World.js';
 import * as THREE from 'three';
 import { UndoStack } from './UndoStack.js';
 import { RingCursor, RoadRibbon, SelectionMarker } from './cursors.js';
-import { COST, DELETE_CONFIRM_WINDOW, animalPrice, entityPosition, spend } from './common.js';
+import { COST, DELETE_CONFIRM_WINDOW, animalPrice, canAfford, entityPosition, healZones, keepZones, spend } from './common.js';
+import { NEXT_KIND, edgesOn, layAgain, pieceOf, piecesOf, setKind, takeAway } from './roadEdit.js';
 import { SelectTool } from './SelectTool.js';
 import { TerrainTool } from './TerrainTool.js';
-import { RoadTool, roadCost } from './RoadTool.js';
+import { RoadTool } from './RoadTool.js';
 import { ZoneTool } from './ZoneTool.js';
-import { BuildingTool } from './BuildingTool.js';
+import { BuildingTool, isRuin, putBack } from './BuildingTool.js';
 import { AnimalTool } from './AnimalTool.js';
 import { PlantTool } from './PlantTool.js';
 import { WildlifeTool } from './WildlifeTool.js';
@@ -30,12 +31,20 @@ const S = {
   road: { points: [], lastClickT: 0, lastClickPt: null },
   stroke: null, zoneStroke: null,
   pendingDelete: null, // { kind, id, expires }
+  animalNow: new Map(),   // id of an animal that was removed -> id it came back with
+};
+/** An undone sale or release brings the animal back under a new id; older undo steps still name the old one. */
+S.liveAnimal = (id) => { while (S.animalNow.has(id)) id = S.animalNow.get(id); return id; };
+S.reviveAnimal = (id, species, x, z) => {
+  const [now] = ctx.modules.get('animals')?.spawn(species, x, z, 1) || [];
+  if (now) S.animalNow.set(S.liveAnimal(id), now);
+  return now || null;
 };
 S.select = (kind, id) => setSelection(kind, id);
 S.remove = (kind, id) => performDelete(kind, id);
 S.leave = () => activate('select');
 
-let offDown, offUp, offKey, offReq, offOverlay, offVeg;
+let offDown, offUp, offKey, offReq, offOverlay, offVeg, offClear;
 let markerTarget = null;
 
 /** Draw whatever the View menu asks for (the plant tool calls this when it lets go of the sheet). */
@@ -91,23 +100,73 @@ function requestDelete() {
     return true;
   }
   S.pendingDelete = { kind: sel.kind, id: sel.id, expires: now + DELETE_CONFIRM_WINDOW };
-  ctx.events.emit('tool:confirmRequest', { kind: sel.kind, id: sel.id, message: `press Delete again to bulldoze this ${sel.kind}` });
-  ctx.events.emit('ui:notify', { level: 'warn', text: `press Delete again to bulldoze this ${sel.kind}` });
+  const message = deleteQuestion(sel.kind, sel.id);
+  ctx.events.emit('tool:confirmRequest', { kind: sel.kind, id: sel.id, message });
+  ctx.events.emit('ui:notify', { level: 'warn', text: message });
+  return true;
+}
+
+const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
+const habitat = (id) => ctx.world.habitats.get(id) ?? ctx.world.habitats.get(Number(id));
+
+function animalsIn(hid) {
+  let n = 0;
+  for (const a of ctx.world.animals.values()) if (ctx.world.grid.habitatId[ctx.world.cellAt(a.x, a.z).index] === hid) n++;
+  return n;
+}
+
+function deleteQuestion(kind, id) {
+  if (kind === 'habitat') {
+    const h = habitat(id), n = h ? animalsIn(h.id) : 0;
+    const animals = n === 0 ? '' : n === 1 ? ' Its animal stays in the park without a habitat.' : ` Its ${n} animals stay in the park without a habitat.`;
+    return `Press Delete again to erase ${h?.name || 'this habitat'} for ${money((h?.cells.length || 0) * COST.zonePerCell)}.${animals}`;
+  }
+  if (kind === 'animal') return `Press Delete again to sell this animal for ${money(api.salePrice(ctx.world.animals.get(id)?.species))}`;
+  if (kind === 'building' && isRuin(ctx.world.buildings.get(id))) return 'Press Delete again to clear this ruin. It pays nothing.';
+  return `Press Delete again to bulldoze this ${kind}`;
+}
+
+/** The next surface of a road and what it costs: the price difference over its length. Null when it is paved already. */
+function upgradeQuote(id) {
+  const e = ctx.modules.get('roads')?.getEdge?.(id), to = e && NEXT_KIND[e.kind];
+  if (!to) return null;
+  const cost = Math.round(e.length * (COST.roadPerMetre[to] - COST.roadPerMetre[e.kind]));
+  return { from: e.kind, to, length: e.length, cost, affordable: !ctx.modules.get('simulation') || ctx.world.economy.cash >= cost };
+}
+
+function upgradeRoad(id) {
+  const q = upgradeQuote(id), roads = ctx.modules.get('roads');
+  if (!q || !canAfford(ctx, q.cost, `upgrading this road to ${q.to}`)) return false;
+  const edge = roads.getEdge(id), old = pieceOf(edge), oldWidth = old.width;
+  if (!setKind(ctx, roads, edge, q.to)) return false;
+  spend(ctx, q.cost, 'roads');
+  const now = { ...old, kind: q.to };
+  // a branch built later splits the road, so the whole stretch is looked up again each time
+  const turn = (from, kind, width) => { const found = edgesOn(ctx.modules.get('roads'), from); for (const e of found) setKind(ctx, ctx.modules.get('roads'), e, kind, width); return found.length > 0; };
+  S.undo.push({
+    label: 'road:upgrade',
+    undo(ctx) { if (!turn(now, q.from, oldWidth)) return false; spend(ctx, -q.cost, 'roads'); },
+    redo(ctx) { if (!turn(old, q.to)) return false; spend(ctx, q.cost, 'roads'); },
+  });
+  ctx.events.emit('tool:applied', { tool: 'road', detail: { upgraded: id, kind: q.to, cost: q.cost } });
+  ctx.events.emit('ui:notify', { level: 'good', text: `Road upgraded to ${q.to} for ${money(q.cost)}` });
+  setSelection('road', id);   // the panel shows the new surface
   return true;
 }
 
 function performDelete(kind, id) {
+  const zones = keepZones(ctx);
   if (kind === 'building') {
     const buildings = ctx.modules.get('buildings');
     const rec = buildings?.get(id);
-    if (!rec || !buildings.remove(id)) return;
-    const refund = (rec.cost || 0) * COST.bulldozeRefundFrac;
-    spend(ctx, -refund);
-    const state = { id };
+    if (!rec) return;
+    const ruin = isRuin(rec), refund = ruin ? 0 : (rec.cost || 0) * COST.bulldozeRefundFrac;   // nothing left of a ruin to sell
+    if (!buildings.remove(id)) return;
+    spend(ctx, -refund, 'buildings');
     S.undo.push({
       label: 'delete:building',
-      undo(ctx) { const b = ctx.modules.get('buildings'); if (b) state.id = b.place(rec.type, rec.x, rec.z, rec.rot, { force: true }); spend(ctx, refund); },
-      redo(ctx) { const b = ctx.modules.get('buildings'); if (b) b.remove(state.id); spend(ctx, -refund); },
+      undo(ctx) { if (!putBack(ctx, rec, ruin)) return false; spend(ctx, refund, 'buildings'); },
+      redo(ctx) { if (!ctx.modules.get('buildings')?.remove(id)) return false; spend(ctx, -refund, 'buildings'); },
     });
   } else if (kind === 'animal') {
     const animals = ctx.modules.get('animals');
@@ -119,26 +178,49 @@ function performDelete(kind, id) {
     const price = Math.round(animalPrice(ctx, species) * COST.animalSaleFrac);
     const book = (c, sign) => { spend(c, -price * sign, 'animal sales'); if (sign > 0) c.modules.get('simulation')?.recordSale?.(species, hid); };
     book(ctx, 1);
-    const state = { ids: [] };
     S.undo.push({
       label: 'delete:animal',
-      undo(ctx) { const a = ctx.modules.get('animals'); if (a) state.ids = a.spawn(species, x, z, 1) || []; book(ctx, -1); },
-      redo(ctx) { const a = ctx.modules.get('animals'); if (a) for (const i of state.ids) a.remove(i); book(ctx, 1); },
+      undo(ctx) { if (!S.reviveAnimal(id, species, x, z)) return false; book(ctx, -1); },
+      redo(ctx) { if (!ctx.modules.get('animals')?.remove(S.liveAnimal(id))) return false; book(ctx, 1); },
     });
   } else if (kind === 'road') {
     const roads = ctx.modules.get('roads');
     const edge = roads?.getEdge(id);
-    if (!edge || !roads.removeRoad(id)) return;
-    const pts = []; for (let i = 0; i < edge.points.length; i += 2) pts.push([edge.points[i], edge.points[i + 1]]);
-    const kindName = edge.kind, width = edge.width;
-    const refund = roadCost(pts.map(([x, z]) => ({ x, z })), kindName) * COST.bulldozeRefundFrac;
-    spend(ctx, -refund);
-    const state = { ids: [] };
+    if (!edge) return;
+    const piece = pieceOf(edge);
+    if (!roads.removeRoad(id)) return;
+    const refund = piece.length * (COST.roadPerMetre[piece.kind] ?? COST.roadPerMetre.dirt) * COST.bulldozeRefundFrac;
+    spend(ctx, -refund, 'roads');
+    const state = { pieces: [piece] };
     S.undo.push({
       label: 'delete:road',
-      undo(ctx) { const r = ctx.modules.get('roads'); if (r) state.ids = r.addRoad(pts, kindName, width) || []; spend(ctx, refund); },
-      redo(ctx) { const r = ctx.modules.get('roads'); if (r) for (const i of state.ids) r.removeRoad(i); spend(ctx, -refund); },
+      undo(ctx) {
+        const r = ctx.modules.get('roads'), ids = r ? layAgain(r, piece) : [];
+        if (!ids.length) return false;
+        state.pieces = piecesOf(r, ids);
+        spend(ctx, refund, 'roads');
+      },
+      redo(ctx) { const r = ctx.modules.get('roads'), gone = r ? takeAway(r, state.pieces) : 0; if (!gone) return false; spend(ctx, -refund * gone, 'roads'); },
     });
+  } else if (kind === 'habitat') {
+    const zoning = ctx.modules.get('zoning'), h = habitat(id);
+    if (!zoning?.paintCells || !h) return;
+    const cells = Array.from(h.cells), name = h.name, n = animalsIn(h.id), cost = cells.length * COST.zonePerCell;
+    if (!canAfford(ctx, cost, `erasing ${name}`)) return;
+    zoning.paintCells(cells, ZONE.NONE);
+    spend(ctx, cost, 'zones');
+    S.undo.push({
+      label: 'delete:habitat',
+      undo(ctx) {
+        const z = ctx.modules.get('zoning'); if (!z) return false;
+        healZones(ctx, zones);
+        const back = ctx.world.grid.habitatId[cells[cells.length >> 1]];
+        if (back) z.renameHabitat?.(back, name);   // it comes back with a new number
+        spend(ctx, -cost, 'zones');
+      },
+      redo(ctx) { const z = ctx.modules.get('zoning'); if (!z) return false; z.paintCells(cells, ZONE.NONE); spend(ctx, cost, 'zones'); },
+    });
+    ctx.events.emit('ui:notify', { level: 'info', text: `${name} erased for ${money(cost)}.${n ? ` ${n} animal${n === 1 ? '' : 's'} now live${n === 1 ? 's' : ''} without a habitat: relocate or sell them, or paint a new one.` : ''}` });
   } else {
     ctx.events.emit('ui:notify', { level: 'info', text: `${kind} cannot be bulldozed` });
     return;
@@ -169,6 +251,7 @@ function handleToolRequest(req = {}) {
     return;
   }
   if (cat === 'terrain') { activate('terrain', { ...o, mode: sub === 'paint' ? 'paintBiome' : (sub || 'raise') }); return; }
+  if (name === 'road.upgrade') { upgradeRoad(o.id); return; }
   if (cat === 'road') { activate('road', { ...o, kind: sub || 'dirt', bulldoze: false }); return; }
   if (cat === 'zone') {
     if (sub === 'erase') activate('zone', { ...o, mode: 'erase' });
@@ -241,6 +324,10 @@ const api = {
 
   select(kind, id) { setSelection(kind, id); },
   clearSelection() { setSelection(null, null); },
+  /** Next surface of a road → { from, to, length, cost, affordable }, or null when it is paved. */
+  upgradeQuote(id) { return upgradeQuote(id); },
+  /** Upgrade a road where it lies (undoable) → boolean. */
+  upgradeRoad(id) { return upgradeRoad(id); },
   /** What the tools charge: { terrainPerM3, levelPerM2, roadPerMetre:{dirt,gravel,paved}, … } (the toolbar cards show these). */
   prices() { return COST; },
   /** What another park pays for one animal of a species. */
@@ -261,7 +348,7 @@ export default {
     ctx = c;
     S.group = new THREE.Group(); S.group.name = 'tools';
     ctx.scene.add(S.group);
-    S.undo = new UndoStack(64);
+    S.undo = new UndoStack(64); S.animalNow.clear();
     S.ring = new RingCursor();
     S.ribbon = new RoadRibbon();
     S.marker = new SelectionMarker();
@@ -290,6 +377,9 @@ export default {
     offOverlay = ctx.events.on('ui:overlay', (p) => { S.overlay = p?.overlay || 'none'; S.showOverlay(); });
     offVeg = ctx.events.on('vegetation:changed', () => { if (S.vegOverlay?.visible && S.vegOverlay.mode === 'vegetation') S.vegOverlay.recolor(); });
 
+    // the panel's X: without this the thing stayed selected unseen, and Delete twice demolished it
+    offClear = ctx.events.on('selection:clear', () => { if (ctx.world.selection.kind) setSelection(null, null); });
+
     offReq = ctx.events.on('tool:request', (r) => { try { handleToolRequest(r); } catch (err) { ctx.log.error('[tools] tool:request handler threw', err); } });
 
     activate('select');
@@ -309,7 +399,7 @@ export default {
 
   dispose() {
     if (!ctx) return;
-    offDown?.(); offUp?.(); offKey?.(); offReq?.(); offOverlay?.(); offVeg?.();
+    offDown?.(); offUp?.(); offKey?.(); offReq?.(); offOverlay?.(); offVeg?.(); offClear?.();
     S.ring?.dispose(); S.ribbon?.dispose(); S.marker?.dispose(); S.vegOverlay?.dispose(); S.vegOverlay = null; S.roadOverlay?.dispose(); S.roadOverlay = null;
     S.group?.removeFromParent();
     S.group = null; S.undo = null; S.ring = null; S.ribbon = null; S.marker = null;

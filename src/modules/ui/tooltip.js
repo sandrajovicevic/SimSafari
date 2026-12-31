@@ -52,7 +52,7 @@ export function createTooltip(root) {
     const t = e.target.closest?.('[data-tip]');
     if (!t || t === current) return;
     clearTimeout(timer);
-    timer = setTimeout(() => show(t), 180);
+    timer = setTimeout(() => { if (t.isConnected) show(t); }, 180);
   };
   const onOut = (e) => {
     const t = e.target.closest?.('[data-tip]');

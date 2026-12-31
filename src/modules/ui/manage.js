@@ -9,6 +9,14 @@ const JOB = {
 };
 const LOAN_STEP = 50000;
 
+/** How well roads and buildings are kept, in words. The opening park sits at 0.29 (2 of 7 maintenance staff): neutral. */
+function upkeepState(c) {
+  if (c < 0.2) return ['Falling apart', 'bad', 'Upkeep costs more, roads get rough and visitors complain. Hire maintenance staff; repairs take about a month.'];
+  if (c < 0.35) return ['Fair', '', 'Good enough: no extra cost and no complaints. More maintenance staff would lower upkeep.'];
+  if (c < 0.75) return ['Good', 'good', 'Small repairs in time: upkeep is a little lower and visitors notice.'];
+  return ['Very good', 'good', 'Everything works: the lowest upkeep, and happier visitors.'];
+}
+
 export function createManage(root, s) {
   let node = null, bodyEl = null;
   const sim = () => { try { return s.ctx.modules.get('simulation'); } catch { return null; } };
@@ -39,7 +47,9 @@ export function createManage(root, s) {
     const m = sim()?.getManagement?.();
     if (!m) { bodyEl.appendChild(el('div.ev', null, icon('info'), 'The park has no economy to manage right now.')); return; }
     const payroll = Object.values(m.staff).reduce((a, r) => a + r.n * r.wage, 0);
+    const [word, tone, meaning] = upkeepState(m.condition ?? 0.29);
     bodyEl.append(
+      ...(m.gateOpen === false ? [el('div.ev.error', { 'data-row': 'gate', style: 'margin-bottom:12px' }, icon('error'), 'No visitors can come in: the park has no working entrance gate. Build one beside a road, or wait until the burned one is rebuilt.')] : []),
       el('div.sec-h', null, icon('coin'), 'Tickets'),
       el('div.mg-row', { 'data-row': 'ticket' }, el('span.k', null, el('b', { text: 'Entry price' }), el('small', { text: `Above ${fmtMoney(m.fairPrice)} visitors feel overcharged` })), el('span'),
         slider(0, 100, 1, m.ticketPrice, (v) => fmtMoney(v), (v) => sim().setTicketPrice(v))),
@@ -47,6 +57,9 @@ export function createManage(root, s) {
       el('div.sec-h', { style: 'margin-top:16px' }, icon('staff'), 'Staff', el('span.sp'), el('span', { text: `${fmtMoney(payroll)} a day · morale ${Math.round(m.morale * 100)}%` })),
       ...Object.entries(m.staff).map(([k, r]) => staffRow(k, r)),
       el('p.note', { text: 'Low wages hurt morale, which raises upkeep and the risk of poaching.' }),
+      el('div.sec-h', { style: 'margin-top:16px' }, icon('building'), 'Roads and buildings'),
+      el('div.kv' + (tone ? '.' + tone : ''), { 'data-row': 'condition' }, el('span.muted', { text: 'Condition' }), el('b', { text: `${word} · ${Math.round((m.condition ?? 0) * 100)}%` })),
+      el('p.note', { text: meaning }),
       el('div.sec-h', { style: 'margin-top:16px' }, icon('loan'), 'Bank loan'),
       el('div.kv', { 'data-row': 'loan' }, el('span.muted', { text: 'Owed' }), el('b', { text: `${fmtMoney(m.loans)} of ${fmtMoney(m.maxLoan)}` })),
       el('div.kv', null, el('span.muted', { text: 'Interest' }), el('b', { text: fmtMoney(m.interestPerDay) + ' a day' })),

@@ -13,7 +13,7 @@
 //    zero-amount call that runs terrain's full afterEdit() pipeline (chunk rebuild, water check,
 //    control-texture upload, `terrain:modified`) with no actual height change. No terrain-internal
 //    access is used; both tricks work purely through the public API in terrain/README.md.
-import { COST, clamp, forEachTerrainCell, spend } from './common.js';
+import { COST, clamp, forEachTerrainCell, healZones, keepZones, spend } from './common.js';
 import { BIOME } from '../../core/World.js';
 
 const RING_COLORS = { raise: 0x7dffb0, lower: 0xff8a5c, flatten: 0x6ec6ff, smooth: 0xffffff, paintBiome: 0xffd35c };
@@ -86,6 +86,7 @@ function beginStroke(ctx, S) {
     touched: null,         // { ix0,ix1,iz0,iz1 }
     flattenH: null,
     cost: 0,
+    zones: keepZones(ctx),   // digging below the water table takes the zone off the flooded cells
   };
 }
 
@@ -173,6 +174,8 @@ function endStroke(ctx, S) {
       },
     };
   }
+  const undoGround = op.undo;
+  op.undo = (c) => { undoGround(c); healZones(c, stroke.zones); };
   spend(ctx, cost, 'terrain');
   S.undo.push(op);
   ctx.events.emit('tool:applied', { tool: 'terrain', detail: { mode, radius: S.options.radius, cost: +cost.toFixed(0) } });
