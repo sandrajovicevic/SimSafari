@@ -169,7 +169,7 @@ const pick = (kind, id) => ev(([k, i]) => window.__T.m('tools').select(k, i), [k
 const lodge = await ev(() => [...window.__SIM__.world.buildings.values()].find((b) => b.type === 'lodge').id);
 await pick('building', lodge); await frames(2);
 check('the building panel shows the upkeep the park pays', /\$1,850/.test(await page.locator('.side').innerText()));
-await page.locator('.side button[data-tip="Close"], .side .btn.ghost').first().click(); await frames(1);
+await page.locator('.side button[data-tip="Close panel"]').first().click(); await frames(1);
 await page.keyboard.press('Delete'); await page.keyboard.press('Delete'); await frames(1);
 check('a building whose panel was closed is not demolished by Delete', await ev((id) => window.__SIM__.world.buildings.has(id) && !window.__SIM__.world.selection.id, lodge));
 
