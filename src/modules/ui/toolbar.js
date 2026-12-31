@@ -1,8 +1,19 @@
 // Bottom toolbar: category bar + item cards. Choosing an item emits tool:request {tool, options}; `tools` answers with tool:selected.
-import { el, clear, append, fmtMoney, titleCase } from './dom.js';
+import { el, clear, append, fmtMoney, fmtInt, titleCase } from './dom.js';
 import { icon, hasIcon, animalIconName } from './icons.js';
 import { SPECIES_ORDER, BUILDINGS, OVERLAYS, speciesFacts } from './species.js';
 import { PLANTS } from '../../core/Plants.js';
+
+// in the order of core's BIOME numbers 0-4
+const SURFACES = [
+  ['grass', 'Turn the ground under the brush into green grassland.'],
+  ['dry grass', 'Turn the ground under the brush into dry savannah grass.'],
+  ['dirt', 'Bare earth under the brush.'],
+  ['rock', 'Rocky ground under the brush. Counts as cover for animals.'],
+  ['sand', 'Sand under the brush.'],
+];
+
+const ZONE_CARD = { 1: 'habitat', 2: 'visitor', 3: 'service' };   // core's ZONE numbers
 
 const DIET_TAG = { predator: 'predator', browser: 'browser', grazer: 'grazer', mixed: 'mixed' };
 
@@ -10,6 +21,7 @@ const DIET_TAG = { predator: 'predator', browser: 'browser', grazer: 'grazer', m
 export function defaultCategories(s) {
   const get = (id) => { try { return s.ctx.modules.get(id); } catch { return null; } };
   const pr = get('tools')?.prices?.() || { terrainPerM3: 2, levelPerM2: 1, roadPerMetre: { dirt: 40, gravel: 110, paved: 260 } };
+  const zoneCost = `$${Math.round((pr.zonePerCell ?? 0.15) * 625)}/ha`;   // 625 cells of 4 m in a hectare
   const cats = [];
   cats.push({ id: 'select', name: 'Select', icon: 'select', key: 'Esc', tool: null, tip: 'Select tool — click animals, buildings, habitats and roads' });
   cats.push({ id: 'terrain', name: 'Terrain', icon: 'raise', key: '1', hint: 'Left-drag to sculpt. [ and ] change the brush size.', items: [
@@ -17,7 +29,7 @@ export function defaultCategories(s) {
     { id: 'lower', name: 'Lower', icon: 'lower', tool: 'terrain.lower', cost: `$${pr.terrainPerM3}/m³`, desc: 'Dig the ground down. Dig below the water table for a lake.' },
     { id: 'flatten', name: 'Flatten', icon: 'flatten', tool: 'terrain.flatten', cost: `$${pr.levelPerM2}/m²`, desc: 'Level the ground to the height where you started the stroke.' },
     { id: 'smooth', name: 'Smooth', icon: 'smooth', tool: 'terrain.smooth', cost: `$${pr.levelPerM2}/m²`, desc: 'Soften bumps and cliffs.' },
-    { id: 'paint', name: 'Paint biome', icon: 'paint', tool: 'terrain.paint', options: { biome: 0 }, cost: 'free', desc: 'Paint grass, dry grass, dirt, rock or sand.' },
+    ...SURFACES.map(([name, desc], biome) => ({ id: 'paint-' + biome, name: 'Paint ' + name, icon: 'paint', tool: 'terrain.paint', options: { biome }, cost: 'free', desc })),
   ] });
   cats.push({ id: 'roads', name: 'Roads', icon: 'road', key: '2', hint: 'Click to add points. Double-click or press Enter to finish.', items: [
     { id: 'dirt', name: 'Dirt track', icon: 'roadDirt', tool: 'road.dirt', cost: `$${pr.roadPerMetre.dirt}/m`, desc: 'Cheap, bumpy; visitors tolerate it for short stretches.' },
@@ -26,10 +38,10 @@ export function defaultCategories(s) {
     { id: 'bulldoze', name: 'Bulldoze', icon: 'bulldoze', tool: 'bulldoze', cost: 'refund 50%', desc: 'Click a road or building to remove it.' },
   ] });
   cats.push({ id: 'zones', name: 'Zones', icon: 'zone', key: '3', hint: 'Paint cells (4 m). Habitats become enclosures once fenced.', items: [
-    { id: 'habitat', name: 'Habitat', icon: 'habitat', tool: 'zone.habitat', cost: 'free', desc: 'Land reserved for animals. Fence it to make an enclosure.' },
-    { id: 'visitor', name: 'Visitor', icon: 'visitorZone', tool: 'zone.visitor', cost: 'free', desc: 'Where visitors may walk: lodge grounds, viewpoints, shops.' },
-    { id: 'service', name: 'Service', icon: 'service', tool: 'zone.service', cost: 'free', desc: 'Staff-only: ranger stations, depots, feed stores.' },
-    { id: 'erase', name: 'Erase zone', icon: 'erase', tool: 'zone.erase', cost: 'free', desc: 'Clear zoning from cells.' },
+    { id: 'habitat', name: 'Habitat', icon: 'habitat', tool: 'zone.habitat', cost: zoneCost, desc: 'Land reserved for animals. Fence it to make an enclosure.' },
+    { id: 'visitor', name: 'Visitor', icon: 'visitorZone', tool: 'zone.visitor', cost: zoneCost, desc: 'Where visitors may walk: lodge grounds, viewpoints, shops.' },
+    { id: 'service', name: 'Service', icon: 'service', tool: 'zone.service', cost: zoneCost, desc: 'Staff-only: ranger stations, depots, feed stores.' },
+    { id: 'erase', name: 'Erase zone', icon: 'erase', tool: 'zone.erase', cost: zoneCost, desc: 'Clear zoning from cells.' },
   ] });
 
   // buildings — from the buildings module catalogue when present. Real catalogue rows (catalogue.js)
@@ -61,16 +73,16 @@ export function defaultCategories(s) {
   // fire fighting (Wave P2) — only when the simulation has the firebreak API
   if (get('simulation')?.firebreak) {
     const cats0 = cats;
-    cats0.push({ id: 'fire', name: 'Fire', icon: 'fire', key: '8', hint: 'Firebreak: drag a cleared line the fire cannot cross ($200/ha). Water drop: click to wet a disc ($120/ha).', items: [
-      { id: 'firebreak', name: 'Firebreak', icon: 'firebreak', tool: 'fire.firebreak', options: { mode: 'firebreak' }, cost: '$200/ha', tag: 'drag', description: 'Drag a bulldozed line: the strip carries too little fuel to burn. Regrows over time — re-cut as needed.' },
-      { id: 'water', name: 'Water drop', icon: 'water', tool: 'fire.water', options: { mode: 'water' }, cost: '$120/ha', tag: 'click', description: 'Click to wet a disc: cells cannot ignite or carry fire for about a week. [ ] resize.' },
+    cats0.push({ id: 'fire', name: 'Fire', icon: 'heat', key: '8', hint: 'Firebreak: drag a cleared line the fire cannot cross ($200/ha). Water drop: click to wet a disc ($120/ha).', items: [
+      { id: 'firebreak', name: 'Firebreak', icon: 'firebreak', tool: 'fire.firebreak', options: { mode: 'firebreak' }, cost: '$200/ha', tag: 'drag', desc: 'Drag a bulldozed line: the strip carries too little fuel to burn. Regrows over time — re-cut as needed.' },
+      { id: 'water', name: 'Water drop', icon: 'water', tool: 'fire.water', options: { mode: 'water' }, cost: '$120/ha', tag: 'click', desc: 'Click to wet a disc: cells cannot ignite or carry fire for about a week. [ ] resize.' },
     ] });
   }
   // wildlife enrichment (Wave P5) — only when the simulation has the verbs
   if (get('simulation')?.placeSaltLick) {
     cats.push({ id: 'wildlife', name: 'Wildlife', icon: 'paw', key: '9', hint: 'Salt lick: click inside a habitat ($3,500) — grazers gather there. Spray: click over a locust swarm ($180/ha).', items: [
-      { id: 'saltlick', name: 'Salt lick', icon: 'habitat', tool: 'wildlife.saltlick', options: { mode: 'saltlick' }, cost: '$3,500', tag: 'click', description: 'Place a mineral lick on a trampled patch: grazers and mixed feeders gather (a small happiness bonus), and tours can plan a stop.' },
-      { id: 'spray', name: 'Locust spray', icon: 'spray', tool: 'wildlife.spray', options: { mode: 'spray' }, cost: '$180/ha', tag: 'click', description: 'Insecticide over a disc: locust swarms inside lose 80% of their density. [ ] resize.' },
+      { id: 'saltlick', name: 'Salt lick', icon: 'habitat', tool: 'wildlife.saltlick', options: { mode: 'saltlick' }, cost: '$3,500', tag: 'click', desc: 'Place a mineral lick on a trampled patch: grazers and mixed feeders gather (a small happiness bonus), and tours can plan a stop.' },
+      { id: 'spray', name: 'Locust spray', icon: 'spray', tool: 'wildlife.spray', options: { mode: 'spray' }, cost: '$180/ha', tag: 'click', desc: 'Insecticide over a disc: locust swarms inside lose 80% of their density. [ ] resize.' },
     ] });
   }
   // plants (Wave P1 food web) — only when the simulation can plant
@@ -94,13 +106,16 @@ export function createToolbar(root, s) {
   const pill = el('div.active-tool-pill.panel.pe', { hidden: true });
   const items = el('div.tb-items.panel.pe', { hidden: true });
   const cats = el('div.tb-cats.panel.pe');
-  node.append(pill, items, cats);
+  // second line over the pill (road across water); no .pe, so the map under it stays clickable
+  const note = el('div.active-tool-pill.panel', { hidden: true });
+  node.append(note, pill, items, cats);
   root.appendChild(node);
 
   let categories = [];
   let open = null;          // open category id
   let overlay = 'none';
   const catButtons = new Map();
+  let drawnTool, drawnPreview; // what the last refresh() showed
 
   function setCategories(list) {
     categories = list;
@@ -155,12 +170,21 @@ export function createToolbar(root, s) {
   }
 
   function choose(it) {
-    if (it.tool === 'overlay') { overlay = it.options?.overlay || 'none'; s.ctx.events.emit('ui:overlay', { overlay }); }
-    s.requestTool(it.tool, it.options || null, it);
+    if (it.tool === 'overlay') {
+      // a view, not a tool: put the active tool away, or the next click on the map still digs
+      overlay = it.options?.overlay || 'none';
+      s.ctx.events.emit('ui:overlay', { overlay });
+      s.requestTool(null, null, null);
+    } else s.requestTool(it.tool, it.options || null, it);
     renderItems();
   }
 
   function refresh() {
+    // a new quote for the same tool only touches the pill: a road quote changes with every mouse move,
+    // and rebuilding all the cards for it would be wasted work
+    const quoteOnly = s.activeTool === drawnTool && s.toolPreview !== drawnPreview;
+    drawnTool = s.activeTool; drawnPreview = s.toolPreview;
+    if (quoteOnly) { renderPill(resolveActiveItem()); return; }
     const activeItem = resolveActiveItem();
     for (const c of categories) {
       if (!c.items) continue;
@@ -168,11 +192,18 @@ export function createToolbar(root, s) {
       const has = !!activeItem && c.items.includes(activeItem);
       b?.classList.toggle('active-tool', has);
     }
-    // pill
+    renderPill(activeItem);
+    renderItems();
+  }
+
+  function renderPill(item) {
     const t = s.activeTool;
+    const road = t?.tool === 'road' && s.toolPreview?.tool === 'road' ? s.toolPreview : null;
+    const bridge = road ? bridgeText(road) : '';
+    note.hidden = !bridge;
+    if (bridge) { clear(note); append(note, [icon('warn'), el('span', { text: bridge })]); }
     if (t && t.tool) {
       clear(pill);
-      const item = activeItem;
       let cost = item ? (typeof item.cost === 'number' ? fmtMoney(item.cost) : item.cost) : '';
       const pv = s.toolPreview; // live quote from the active tool (plant: cost of the disc under the cursor)
       if (pv && pv.tool === t.tool && pv.ha > 0) cost = fmtMoney(pv.cost) + ' · ' + pv.ha.toFixed(2) + ' ha' + (pv.affordable ? '' : ' · can\'t afford');
@@ -182,10 +213,29 @@ export function createToolbar(root, s) {
       // null<span class="muted">·</span>...` whenever `cost` is falsy). This project's own
       // append() helper (dom.js) exists exactly to skip null/undefined/false children — use it.
       append(pill, [icon(item?.icon || 'select'), el('span', { text: item?.name || titleCase(t.tool) }),
-        cost ? el('span.muted', { text: cost }) : null, el('span.muted', { text: '·' }), el('span.muted', null, 'Cancel', el('span.key', { text: 'Esc' }))]);
+        road ? roadQuote(road) : cost ? el('span.muted', { text: cost }) : null, el('span.muted', { text: '·' }), el('span.muted', null, 'Cancel', el('span.key', { text: 'Esc' }))]);
       pill.hidden = false;
     } else pill.hidden = true;
-    renderItems();
+  }
+
+  /** Length, price and how to finish. The price runs to the cursor; Enter stops at the last placed point, so its price is named when it differs. */
+  function roadQuote(q) {
+    const out = [el('span', { text: fmtInt(q.length) + ' m' }),
+      el('span.' + (q.affordable ? 'good' : 'bad'), { text: fmtMoney(q.cost) + (q.affordable ? '' : ' · can\'t afford') })];
+    if (q.points < 2) return out;
+    const same = q.doneCost === q.cost;
+    out.push(el('span.muted', { text: '·' }));
+    if (!same) out.push(el('span.muted', { text: 'Double-click to finish here' }), el('span.muted', { text: '·' }));
+    out.push(el('span.muted', null, el('span.key', { text: 'Enter' }), same ? ' or double-click to finish'
+      : ` to stop at the last point (${fmtMoney(q.doneCost)}${q.doneAffordable ? '' : ', can\'t afford'})`));
+    return out;
+  }
+
+  /** Plain words for what roads builds over water: timber decks, concrete under paved roads, at the normal price per metre. */
+  function bridgeText(q) {
+    if (!q.bridges) return '';
+    const what = q.kind === 'paved' ? 'concrete' : 'timber';
+    return `Crosses ${fmtInt(q.water)} m of water: ${q.bridges === 1 ? `a ${what} bridge` : `${q.bridges} ${what} bridges`} will be built there, included in the price`;
   }
 
   /** The catalogue card for the current active tool, if any (used by the pill and card/category highlighting). */
@@ -200,6 +250,13 @@ export function createToolbar(root, s) {
     // echoing what was requested (e.g. 'building.place' comes back as 'building' with extra rot/bulldoze
     // fields) — fall back to matching the catalogue by the option that actually identifies the item.
     if (options) {
+      // roads and terrain come back as 'road' + kind and 'terrain' + mode: without this the pill says just "Road",
+      // and every terrain tool matched "Paint biome" below because they all carry a biome option
+      const name = tool === 'road' ? (options.bulldoze ? 'bulldoze' : 'road.' + options.kind)
+        : tool === 'fire' || tool === 'wildlife' ? tool + '.' + options.mode
+        : tool === 'terrain' ? 'terrain.' + (options.mode === 'paintBiome' ? 'paint' : options.mode) : null;
+      if (name) for (const c of categories) for (const it of c.items || []) if (it.tool === name && (name !== 'terrain.paint' || it.options.biome === options.biome)) return it;
+      if (tool === 'zone') { const z = options.mode === 'erase' ? 'erase' : ZONE_CARD[options.zone]; for (const c of categories) for (const it of c.items || []) if (it.tool === 'zone.' + z) return it; }
       for (const key of ['type', 'species', 'overlay', 'biome', 'plant']) {
         if (options[key] === undefined) continue;
         for (const c of categories) for (const it of c.items || []) if (it.options?.[key] === options[key]) return it;

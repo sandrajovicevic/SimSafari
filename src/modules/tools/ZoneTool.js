@@ -5,7 +5,7 @@
 // exists precisely for "set this exact set of cells to this exact zone"), grouped by each cell's
 // captured before/after zone, rather than writing world.grid.zone directly.
 import { ZONE } from '../../core/World.js';
-import { forEachGridCell, spend } from './common.js';
+import { COST, forEachGridCell, spend } from './common.js';
 
 export const ZoneTool = {
   id: 'zone',
@@ -54,15 +54,15 @@ export const ZoneTool = {
 };
 
 function beginStroke(ctx, S) {
-  S.zoneStroke = { before: new Map(), mode: S.options.mode };
+  S.zoneStroke = { before: new Map(), mode: S.options.mode, quoted: -1 };
 }
 
 function applyAt(ctx, S, zoning, x, z) {
   const { radius, zone, mode } = S.options;
   const before = S.zoneStroke.before;
   forEachGridCell(ctx.world, x, z, radius, (i) => { if (!before.has(i)) before.set(i, ctx.world.grid.zone[i]); });
-  if (mode === 'erase') zoning.erase(x, z, radius);
-  else zoning.paint(x, z, radius, zone);
+  const changed = mode === 'erase' ? zoning.erase(x, z, radius) : zoning.paint(x, z, radius, zone);
+  if (changed.length || S.zoneStroke.quoted < 0) quote(ctx, S);
 }
 
 /** Group a Map<index, zone> into zone -> indices[], remapping the non-paintable NO_BUILD value to
@@ -77,37 +77,56 @@ function groupByZone(map) {
   return groups;
 }
 
+/** Cells the stroke really changed: those are paid for (repainting a habitat as habitat costs nothing). */
+function changedCells(ctx, before) {
+  const zone = ctx.world.grid.zone, out = [];
+  for (const [i, z] of before) if (zone[i] !== z) out.push(i);
+  return out;
+}
+
+/** The running price, for ui's pill. */
+function quote(ctx, S) {
+  const n = changedCells(ctx, S.zoneStroke.before).length;
+  if (n === S.zoneStroke.quoted) return;
+  S.zoneStroke.quoted = n;
+  ctx.events.emit('tool:preview', { tool: 'zone', cost: Math.round(n * COST.zonePerCell), ha: n * ctx.world.grid.cell ** 2 / 10000, affordable: true });
+}
+
+function zoneStep(ctx, label, before, after, cost) {
+  return {
+    label,
+    undo(ctx) {
+      const z = ctx.modules.get('zoning'); if (!z) return false;
+      for (const [zn, idxs] of groupByZone(before)) z.paintCells(idxs, zn);
+      spend(ctx, -cost, 'zones');
+    },
+    redo(ctx) { const z = ctx.modules.get('zoning'); if (!z) return false; for (const [zn, idxs] of groupByZone(after)) z.paintCells(idxs, zn); spend(ctx, cost, 'zones'); },
+  };
+}
+
 function fillAt(ctx, S, zoning, x, z) {
-  const cell = ctx.world.cellAt(x, z);
+  const cell = ctx.world.cellAt(x, z), zone = S.options.zone;
   const startZone = ctx.world.grid.zone[cell.index];
-  if (startZone === S.options.zone || startZone === ZONE.NO_BUILD) return;
-  const touched = zoning.fill(x, z, S.options.zone);
+  if (startZone === zone || startZone === ZONE.NO_BUILD) return;
+  const touched = zoning.fill(x, z, zone);
   if (!touched.length) return;
-  const before = new Map(touched.map((i) => [i, startZone]));
-  const cost = touched.length * 0.15;
-  spend(ctx, cost);
-  S.undo.push({
-    label: 'zone:fill',
-    undo(ctx) { const z2 = ctx.modules.get('zoning'); if (z2) for (const [zn, idxs] of groupByZone(before)) z2.paintCells(idxs, zn); spend(ctx, -cost); },
-    redo(ctx) { const z2 = ctx.modules.get('zoning'); if (z2) z2.paintCells(touched, S.options.zone); spend(ctx, cost); },
-  });
-  ctx.events.emit('tool:applied', { tool: 'zone', detail: { mode: 'fill', zone: S.options.zone, cells: touched.length, cost: +cost.toFixed(0) } });
+  const cost = touched.length * COST.zonePerCell;
+  spend(ctx, cost, 'zones');
+  S.undo.push(zoneStep(ctx, 'zone:fill', new Map(touched.map((i) => [i, startZone])), new Map(touched.map((i) => [i, zone])), cost));
+  ctx.events.emit('tool:applied', { tool: 'zone', detail: { mode: 'fill', zone, cells: touched.length, cost: +cost.toFixed(0) } });
 }
 
 function endStroke(ctx, S) {
   const stroke = S.zoneStroke;
   S.zoneStroke = null;
-  if (!stroke || !stroke.before.size) return;
-  const { before, mode } = stroke;
-  const grid = ctx.world.grid;
-  const afterMap = new Map();
-  for (const idx of before.keys()) afterMap.set(idx, grid.zone[idx]);
-  const cost = before.size * 0.15;
-  spend(ctx, cost);
-  S.undo.push({
-    label: `zone:${mode}`,
-    undo(ctx) { const z2 = ctx.modules.get('zoning'); if (z2) for (const [zn, idxs] of groupByZone(before)) z2.paintCells(idxs, zn); spend(ctx, -cost); },
-    redo(ctx) { const z2 = ctx.modules.get('zoning'); if (z2) for (const [zn, idxs] of groupByZone(afterMap)) z2.paintCells(idxs, zn); spend(ctx, cost); },
-  });
-  ctx.events.emit('tool:applied', { tool: 'zone', detail: { mode, cells: before.size, cost: +cost.toFixed(0) } });
+  ctx.events.emit('tool:preview', null);
+  if (!stroke) return;
+  const { before, mode } = stroke, cells = changedCells(ctx, before).length;
+  if (!cells) return;   // nothing painted, nothing charged, nothing to undo
+  const after = new Map();
+  for (const idx of before.keys()) after.set(idx, ctx.world.grid.zone[idx]);
+  const cost = cells * COST.zonePerCell;
+  spend(ctx, cost, 'zones');
+  S.undo.push(zoneStep(ctx, `zone:${mode}`, before, after, cost));
+  ctx.events.emit('tool:applied', { tool: 'zone', detail: { mode, cells, cost: +cost.toFixed(0) } });
 }

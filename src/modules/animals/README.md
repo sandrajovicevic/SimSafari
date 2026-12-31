@@ -1,8 +1,8 @@
 # `animals`
 
 Owner of `world.animals`. Species catalogue, procedurally modelled / textured / animated animals,
-needs, and behaviour (herds, predation, sleep). Nothing is downloaded: every mesh is built from code,
-every skin is baked from GLSL, every motion is evaluated procedurally each frame.
+needs, and behaviour (herds, predation, sleep). Since 2026-12-23 11 of the 12 species use authored models with baked
+clips (`gltfpool.js`); the ostrich, and any species whose file fails to load, is built, skinned and animated from code.
 
 ## What it does
 
@@ -43,14 +43,27 @@ every skin is baked from GLSL, every motion is evaluated procedurally each frame
   machine picks graze/walk-to-water/drink/rest/socialise/flee/hunt; herds use boids-style
   cohesion/separation/alignment behind a wandering leader; predators stalk and chase when hungry, prey
   flee inside the alert radius; diurnal species sleep at night. Fully deterministic through `ctx.rng`.
+* **Habitats** (`territory.js`) — every herd has a home habitat (`herd.habitat`, copied to `animal.habitatId`, which the
+  simulation reads when it books animals). Wander targets and every step stay inside it; animals slide along the fence and
+  steer away from it, also in flight, and predators and prey ignore each other across a fence. Roads and footprints up to
+  24 m wide inside the habitat may be crossed; hippos may also use the first 12 m of the river. An animal outside walks
+  straight back. After an edit a herd keeps its habitat, else takes the one it stands in or one within 60 m, else roams free;
+  a new fence through a herd splits it. The map is rebuilt once edits pause, never per frame. Happiness uses the quality of
+  the home habitat (outside every habitat 0.4, as in the simulation).
+* **Water** — drinking places are found from the terrain (each edge cell of a habitat that touches river or pan) and at the
+  troughs of buildings with a `water` value. A herd whose Water need averages below 60 % walks there along a path map, each
+  animal to its own stretch of shore. Where no place can be reached on foot the need recovers in place as far as the
+  habitat counts as watered; in a dry habitat it falls to 0. At 3x and 10x a day is too short for the walk, so with water in
+  reach the need does not drop below about 55 %.
 * **Authored species models, current set** (2026-12-23) — 11 of 12 species (all but the ostrich) use one matching
   set by vinish.dev (CC BY 4.0), converted by `tools/convert-animals.mjs` to one skinned mesh and one material each,
   6-14 k triangles near and 2-3 k past 250 m (`far` mesh in the same file). Zebra, giraffe, rhino, cheetah and the
   lioness have real skinned rigs. Elephant, hippo, lion, buffalo, wildebeest, impala and warthog are jointed rigid parts:
   the converter gives them a bending neck and builds their graze, drink and rest clips, so joints can look stiff up
   close. Lions and impalas now have separate female models. **Known gaps:** the look is lightly stylised, not
-  photoreal; lionesses and cheetahs sit to rest and have no drink clip. The entry below describes the previous set.
-* **Authored species models** (`gltfpool.js`, 2026-09-25) — 9 of the 12 species load a rigged or
+  photoreal; lionesses and cheetahs sit to rest and have no graze or drink clip. The entry below describes the previous set.
+* **Historical: the previous authored models** (`gltfpool.js`, 2026-09-25, replaced 2026-12-23; these files are no longer
+  in `public/assets/`) — 9 of the 12 species load a rigged or
   static glTF through `ctx.assets` (ARCHITECTURE §8) instead of the procedural builder:
   hippo/rhino (Gobkit, CC0, rigged idle/walk), zebra (Poly Pizza / Poly by Google, CC-BY 3.0 —
   static mesh **with the real stripe texture and UVs**: the Quaternius Horse_White stand-in it
@@ -103,7 +116,7 @@ every skin is baked from GLSL, every motion is evaluated procedurally each frame
 
 | signature | returns | notes |
 |---|---|---|
-| `spawn(species, x, z, count = 1, opts = {})` | `string[]` | ids. `opts`: `heading`, `state`, `hold`, `sex`, `scale`, `spread`, `target:[x,z]`, `arrive`, `duration`, `herd`, `homeRadius` |
+| `spawn(species, x, z, count = 1, opts = {})` | `string[]` | ids. `opts`: `heading`, `state`, `hold`, `sex`, `scale`, `spread`, `target:[x,z]`, `arrive`, `duration`, `herd`, `homeRadius`. One animal joins a herd of its kind within 150 m in the same habitat; two or more form a herd of their own |
 | `remove(id)` | `boolean` | deferred if called during a behaviour step |
 | `relocate(id, x, z)` | `boolean` | moves one animal, keeping id, age and sex; joins a nearby herd of its kind; emits `animal:moved` |
 | `clear()` | `void` | removes every animal and any staged showcase props |
@@ -113,13 +126,13 @@ every skin is baked from GLSL, every motion is evaluated procedurally each frame
 | `speciesInfo(id)` | `object \| null` | catalogue entry without the `body` build data |
 | `guideEntry(species)` | `entry \| null` | Wave P6 field guide: `{ name, latin, summary (60–120 words), facts[3–5], diet, social, prey, predators, attracts, herd, lifespanYears }` — pure data from `guide.js`; leopard and unknown ids → null. `guideIds()` lists the 12 in table order |
 | `allSpecies()` | `string[]` | 12 ids |
-| `getHappiness(id)` | `number` | 0–1 |
-| `setHabitatQualityFn(fn)` | `void` | `fn(herdId, species) → 0..1`; auto-wired to `zoning.getHabitatQuality` when present |
+| `getHappiness(id)` | `number \| null` | 0–1; null for an id this module does not know |
+| `setHabitatQualityFn(fn)` | `void` | `fn(habitatId, species) → 0..1`; auto-wired to `zoning.getHabitatQuality` when present |
 | `nearest(x, z, r)` | `animal[]` | sorted by distance |
 | `setState(id, state, hold = 0)` | `boolean` | one of `states()`; `hold` seconds before behaviour may override |
-| `addWaterPoint(x, z, nx = 0, nz = 1)` | `void` | tells the drink behaviour where a shore is |
-| `waterPoints()` | `{x,z,nx,nz}[]` | |
-| `herds()` | `{id, species, count, home, target, intent}[]` | |
+| `addWaterPoint(x, z, nx = 0, nz = 1)` | `void` | extra shore for animals that live in no habitat (showcases); in a park the places are found automatically |
+| `waterPoints()` | `{x,z,nx,nz}[]` | added ones and those found in habitats (with `hid`) |
+| `herds()` | `{id, species, count, home, target, intent, habitat}[]` | |
 | `states()` | `string[]` | `idle graze walk run drink rest sleep alert flee stalk chase eat` |
 | `stats()` | `{animals, pools, nearInstances, farInstances, triangles, drawCallsEstimate}` | |
 
@@ -131,9 +144,12 @@ speed, state, herd, needs, happiness, age, sex`). Fields prefixed `_` are privat
 ## Events
 
 **Emitted:** `animal:spawned {id, species}` · `animal:died {id, species, reason}` ·
-`animal:state {id, species, state}`.
+`animal:state {id, species, state}` · `animal:moved {id, species}` (after `relocate`).
 
 **Consumed:** `time:set` — re-reads the scene's sun direction for the contact-shadow decals.
+`zone:changed`, `building:placed`, `building:removed`, `road:changed`, `terrain:modified`, `terrain:ready` — rebuild the walking map.
+
+Test without a browser: `node src/modules/animals/test.mjs` (fence, drinking, dry pen, flight, strays, erased habitat, determinism, cost).
 
 ## Contact shadows
 
@@ -163,11 +179,12 @@ reproduced on a real GPU.
 
 * `skin.js / injectSkinning()` — `onBeforeCompile` on `MeshStandardMaterial` and on a
   `MeshDepthMaterial`, replacing `<skinbase_vertex>` / `<skinnormal_vertex>` / `<skinning_vertex>` with a
-  two-influence skin read from a shared float bone texture indexed by the per-instance `aSlot` attribute.
+  four-influence skin read from a shared float bone texture indexed by the per-instance `aSlot` attribute.
   `customProgramCacheKey` is `'animals-instanced-skin-v2'`.
 * `gltfpool.js / injectSkinDetail()` — a second `onBeforeCompile` chained AFTER the skinning one
   (ordering matters: `injectSkinning` assigns `onBeforeCompile` directly, so a wrapper applied
-  first would be overwritten) on the elephant's material only. It multiplies the glTF map's albedo
+  first would be overwritten), only for a species that sets `skinDetail` in `ASSET_SPECIES` — none does since 2026-12-23;
+  it was written for the previous elephant. It multiplies the glTF map's albedo
   by a per-species gain and by stretched hash value-noise evaluated in `vMapUv` (no sampler, no
   allocation). `customProgramCacheKey` composes to `'animals-instanced-skin-v2+skindetail'`.
 
@@ -178,10 +195,10 @@ reproduced on a real GPU.
 | `overview` | 16 | mixed herds across the plains — all 12 species, ~140 animals |
 | `herd` | 16.5 | zebra + wildebeest walking across frame at eye level, impala grazing behind |
 | `waterhole` | 8 | three elephants and a giraffe drinking at a pool, zebra at the shore, impala/warthog behind |
-| `predators` | 17.5 | lion pride standing at rest, a cheetah walking past, prey herds at distance (the authored lions are static meshes: they hold the staged states but cannot lie down or sleep on camera) |
+| `predators` | 17.5 | lion pride at rest (the models have a rest clip since 2026-12-23), a cheetah walking past, prey herds at distance |
 | `close` | 15 | one elephant at 12 m |
 | `night` | 21.5 | hippos leaving the water, zebra and giraffe asleep, lions moving |
-| `species` | 15 | the 9 authored-model species in a row at ~30 m (asset verification lineup) |
+| `species` | 15 | the 11 authored-model species in a row at ~26 m (asset verification lineup) |
 
 `stage()` works with or without `terrain`: `waterhole`/`night` look for real water within 45 m of the
 requested spot (was up to 260 m, which could adopt water far outside the preset camera's frame whenever
@@ -193,6 +210,8 @@ footprint**, not the highest point at its outer rim — sampling the rim once pi
 elsewhere in the terrain and floated the whole pool over a metre above the animals drinking at it.
 
 ## Measured performance
+
+**Historical.** Every number in this section predates the 2026-12-23 models and was not re-measured after them.
 
 SwiftShader software GL, 1280×720, `quality=high`, `seed=1`. `drawCalls` and `triangles` are
 `renderer.info.render` totals for the **whole frame** (terrain, water, any other loaded module's
@@ -210,6 +229,8 @@ and is not reported.
 | `night` | 52 | 1 310 332 | 0 | `tools/shots/animals-night-r4.png` |
 
 ## LOD0 density bump (Wave V1 §4, 2026-10-08, `quality=high` only)
+
+Since 2026-12-23 this applies to the ostrich and to procedural fallbacks only.
 
 Procedural species build their near mesh at `detail √1.5 ≈ 1.22` (segment counts scale ~linearly
 in detail, triangles ~detail² → ×1.5 LOD0 tris); the far LOD stays 0.5. The GLTF species
@@ -305,56 +326,37 @@ the 60–120-word band on the first pass; 124 checks green. The ui reads this on
   profile of 60 steady frames shows 0.6–0.8 ms in the module showcase and 0.39 ms in the full game; the
   reported number came from core's `updateMs` metric, an EMA seeded with the first (start-up) sample.
   Core now skips warm-up samples and also reports `updatePeakMs`: full game overview 14 h → animals
-  0.20 ms mean, 0.4 ms peak (`tools/shots/game-perf-probe.json`). Within the 3 ms budget.
+  0.20 ms mean, 0.4 ms peak (`tools/shots/game-perf-probe.json`). Within the 3 ms budget then; not re-measured with the
+  2026-12-23 models.
 
-1. **Real cast shadows are still disabled by the terrain module, not by this one.** `terrain/mesh.js:31`
-   sets `mesh.receiveShadow = false`, so nothing in the world can receive a shadow; the depth pass this
-   module produces (`castShadow` + animated `customDepthMaterial`) is simply discarded by the receiver.
-   Filed as `docs/requests/animals.md` §1. The contact-shadow decal (previous section) grounds the
-   animal convincingly but cannot show a silhouette (the trunk, the legs individually) and cannot fall
-   onto another animal, a rock or a building.
-2. **Contact shadows float slightly on rough ground / their outer penumbra can clip.** The decal sits on
+1. **Contact shadows float slightly on rough ground / their outer penumbra can clip.** The decal sits on
    the *highest* terrain sample under its footprint plus a size-proportional lift, with the disc's rim
    curled down. On terrain rougher than roughly ±10 cm under one animal the near edge can lift off or
    the penumbra can be swallowed by relief.
-3. **Triangle count at `overview` is over spec** (2.60 M frame total vs the spec's 1.5 M). The leg
-   rework added roughly 15–20% per animal. `LOD_FAR` (currently 250 m) and the far-LOD `detail` (0.5)
-   are the obvious levers if this needs to come down; not changed this round because I ran out of budget
-   to re-verify every preset after moving them.
-4. **`night` (21.5 h) is now essentially unlit black**, and **`predators` (17.5 h) is still slightly
-   overexposed** — both are core lighting, not this module. Core lowered the tone-mapping exposure
-   ceiling from 60 to 4 (fixing the earlier several-fold daytime/dusk overexposure this README used to
-   report), but that removed the only thing making `night` visible: at `tod 21.5` in a module-only
-   showcase the fallback sun's intensity is ~0.006 and no `HemisphereLight` was found in the scene at
-   all, so there is no ambient left once exposure is capped correctly. `predators` at exposure 4 is
-   better than the 5.46 it measured before but still ~2.5-3× the 1.2-1.6 daytime baseline. Neither is an
-   animals albedo bug — confirmed earlier by reading back the *baked* lion texture directly, which
-   decodes to the intended ~0.38 linear tawny regardless of how the lit scene renders. Documented in
-   `docs/requests/animals.md` §1b and §3; not something this module can fix.
-5. **The far LOD is a half-detail skinned mesh, not an imposter.** The spec asks for a rigid low-poly or
-   billboard imposter beyond 250 m; what exists is the same rig at `detail: 0.5` with pose evaluation
-   skipped. Cheaper than the near mesh, but not as cheap as the spec intends.
-6. **Pale species (zebra white, ostrich, giraffe cream) still read light at distance.** Mip-averaging
+2. **Triangle count at `overview` was over spec** when last measured (2.60 M frame total vs the spec's 1.5 M, procedural
+   models). The 2026-12-23 models carry their own far mesh of 2.0–2.7 k triangles, used past `LOD_FAR` (250 m); the total
+   was not re-measured.
+3. **`night` (21.5 h) read as unlit black and `predators` (17.5 h) as slightly overexposed** in the last captures looked at.
+   Both were lighting, not this module. `environment` has since got a night exposure ceiling of 12 and a night floor, and
+   `effects` a moonlit fill; the two presets were not looked at again.
+4. **The far LOD is a reduced skinned mesh, not an imposter.** The spec asks for a rigid low-poly or
+   billboard imposter beyond 250 m; what exists is the models' `far` mesh (ostrich: the same rig at `detail: 0.5`) with
+   pose evaluation skipped. Cheaper than the near mesh, but not as cheap as the spec intends.
+5. **Pale species (zebra white, ostrich, giraffe cream) still read light at distance.** Mip-averaging
    collapses zebra stripes and giraffe patches into their mean at range, so a herd reads a shade lighter
    in `overview` than in the `herd` close-up. Not corrected further this round to avoid re-introducing
-   the darkening-as-compensation mistake — see item 4's lesson.
-7. **Two bone influences per vertex**, so shoulders and hips crease under extreme leg swing (visible in
-   a gallop, not in walk or graze).
-8. **Feet do not conform to slope.** The body pitches and rolls with the ground plane, but individual
+   darkening as compensation. Written about the procedural skins; not re-checked on the current models.
+6. **Feet do not conform to slope.** The body pitches and rolls with the ground plane, but individual
    hooves/pads are not IK-planted, so on ground steeper than ~20° a foot can hover or sink.
-9. **The authored zebra is a static mesh (2026-09-25 swap).** The stripe texture required a Poly by
-   Google model, and none of those ships a rig: the zebra translates and turns with the herd but its
-   legs slide while it walks (the same limitation the giraffe/elephant/lion carry). The only rigged
-   zebra found (Quaternius, CC0) has no UVs and flat white/black materials — markings beat
-   articulation for §8, and the trade-off is recorded in `docs/requests/assets-species-rows.md`.
-10. **The elephant's shipped texture is a grey bake.** Verified by extracting the PNG from the GLB;
-    `skinDetail` (gain + procedural wrinkle-grain) restores skin texture at close range, but the
-    low-poly silhouette's facets still read at 12 m, and the map carries no painted detail of its own.
-9. **`world.getHeight` is sampled per animal per frame** for the contact shadow (up to 9 taps) on top of
+7. **`world.getHeight` is sampled per animal per frame** for the contact shadow (up to 9 taps) on top of
    the behaviour sampling. Fine at the ~200-animal budget; would want caching well beyond that.
-10. **No juveniles, no death animation, no carcasses.** Predation removes the prey record immediately and
-    emits `animal:died`; nothing is staged for it visually.
-11. **The staged waterhole's water colour is a flat physical material** (dark, low-saturation, a little
+8. **No juveniles, no death animation, no carcasses.** Newborns appear full-size, and predation removes the prey record immediately and
+   emits `animal:died`; nothing is staged for it visually.
+10. **zoning fences the river bank too**, so animals drink with the muzzle over the wire; and a pump's own footprint is
+    fenced off as unzoned cells which the drinkers walk over.
+11. **Hungry animals graze before they follow the herd, and a failed hunt is followed by 2-4 minutes without another**;
+    prey penned with lions is still often on the run and the least happy herd of the opening park.
+9. **The staged waterhole's water colour is a flat physical material** (dark, low-saturation, a little
     clearcoat), not a shader with ripples/refraction — good enough at showcase distance, would not hold
     up in a dedicated water closeup (that is `terrain`'s water surface's job for real park water; this
     is only the showcase fallback used when no real water is nearby).

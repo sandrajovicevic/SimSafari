@@ -1,5 +1,7 @@
 # ui — in-game credits panel (integrator request, 2026-09-25)
 
+**Status 2026-12-30:** applied. The settings panel lists the credits (`ui/settings.js:16, 54`), now naming the current vinish.dev models.
+
 ## What
 Add a small credits/attribution surface listing CC-BY assets shown in-game, per ARCHITECTURE §8
 ("CC-BY attributions are shown in-game (credits panel)") and docs/ASSETS.md.

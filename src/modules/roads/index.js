@@ -113,6 +113,14 @@ const api = {
     return ids;
   },
   removeRoad(edgeId) { const ok = graph.removeRoad(edgeId); if (ok) dirty = true; return ok; },
+  /** Give a standing road another surface. The edge keeps its id, so trucks on it drive on. → boolean */
+  setKind(edgeId, kind, width = KINDS[kind]?.width) {
+    const e = graph.edges.get(edgeId);
+    if (!e || !KINDS[kind]) return false;
+    e.kind = kind; e.width = width;
+    graph.bump(); dirty = true;
+    return true;
+  },
   /** Remove every road. */
   clear() { graph.clear(); dirty = true; },
   nearestEdge(x, z, maxDist) { return graph.nearestEdge(x, z, null, maxDist); },

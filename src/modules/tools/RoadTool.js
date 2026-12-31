@@ -1,6 +1,9 @@
 // Road tool: click-to-place control points, Catmull-Rom preview ribbon, node/edge snapping,
-// grade warning (>12% shown red, see cursors.js), kind selector, bulldoze mode.
-import { COST, canAfford, pickEntity, spend } from './common.js';
+// grade warning (>12% shown red, see cursors.js), kind selector, bulldoze mode. While a path is being
+// drawn its length, price and water crossings go to ui's pill as `tool:preview`.
+import { CatmullRomCurve3, Vector3 } from 'three';
+import { COST, canAfford, healZones, keepZones, pickEntity, spend } from './common.js';
+import { piecesOf, takeAway } from './roadEdit.js';
 
 const SNAP_DIST = 6;
 const DOUBLE_CLICK_MS = 320;
@@ -19,6 +22,7 @@ export const RoadTool = {
     S.road = { points: [], lastClickT: 0, lastClickPt: null };
     _committedSnap.valid = false;
     S.ribbon.hide();
+    clearQuote(ctx);
   },
 
   pointerDown(ctx, S, e) {
@@ -49,8 +53,7 @@ export const RoadTool = {
   update(ctx, S, dt) {
     const roads = ctx.modules.get('roads');
     const input = ctx.app.input;
-    if (!roads) { S.ribbon.hide(); return; }
-    if (S.options.bulldoze) { S.ribbon.hide(); return; }
+    if (!roads || S.options.bulldoze) { S.ribbon.hide(); clearQuote(ctx); return; }
     // committed points + the live cursor point, in reused scratch (no per-frame arrays/objects)
     const pts = _preview;
     pts.length = 0;
@@ -64,6 +67,7 @@ export const RoadTool = {
     if (!snap && _committedSnap.valid) snap = _committedSnap; // ring also marks the snapped committed point
     const kind = roads.KINDS?.[S.options.kind];
     S.ribbon.update(ctx.world, pts, kind?.width || 5, snap);
+    if (S.road.points.length) updateQuote(ctx, pts, S.road.points, S.options.kind); else clearQuote(ctx);
   },
 
   key(ctx, S, e) {
@@ -103,6 +107,76 @@ function snapPoint(roads, x, z, out = { x: 0, z: 0, snapped: null }) {
   return out;
 }
 
+// ---- live quote -------------------------------------------------------------------------------
+// Same pathLength/roadCost as commitPath, so the pill shows what will be charged. `length/cost` run to the
+// cursor (what a double-click there builds); `doneLength/doneCost` stop at the last placed point (Enter).
+const MAX_PTS = 25;                                // 24 placed points + the cursor
+const DRY_GAP = 10;                                // roads joins two decks closer than this into one bridge
+const _pathKey = new Float64Array(MAX_PTS * 2);    // the path the numbers below were measured on
+const _q = { n: 0, len: 0, doneLen: 0, water: 0, bridges: 0 };
+const _sent = { on: false, kind: '', points: 0, len: 0, cost: 0, doneLen: 0, doneCost: 0, affordable: true, doneAffordable: true, water: 0, bridges: 0 };
+const _pool = Array.from({ length: MAX_PTS }, () => new Vector3());
+const _curvePts = [];
+// roads lays the surface along this centripetal curve, so water is looked for on it, not on the straight legs
+const _curve = new CatmullRomCurve3(_curvePts, false, 'centripetal', 0.5);
+const _at = new Vector3();
+
+function pathChanged(pts) {
+  let same = pts.length === _q.n;
+  for (let i = 0; i < pts.length && same; i++) same = _pathKey[i * 2] === pts[i].x && _pathKey[i * 2 + 1] === pts[i].z;
+  if (same) return false;
+  _q.n = pts.length;
+  for (let i = 0; i < pts.length; i++) { _pathKey[i * 2] = pts[i].x; _pathKey[i * 2 + 1] = pts[i].z; }
+  return true;
+}
+
+/** Metres of water under the road and the number of bridges it gets, sampled every metre like roads/ribbon.js. */
+function measureWater(ctx, pts) {
+  _q.water = 0; _q.bridges = 0;
+  _curvePts.length = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const last = _curvePts[_curvePts.length - 1];
+    if (last && Math.hypot(pts[i].x - last.x, pts[i].z - last.z) <= 0.5) continue; // roads drops these too
+    _curvePts.push(_pool[i].set(pts[i].x, 0, pts[i].z));
+  }
+  const legs = _curvePts.length - 1;
+  if (legs < 1) return;
+  const terrain = ctx.modules.get('terrain'), local = !!terrain?.isWaterAt; // pans have their own water level
+  let dry = Infinity, px = _curvePts[0].x, pz = _curvePts[0].z;
+  for (let l = 0; l < legs; l++) {
+    const n = Math.ceil(Math.hypot(_curvePts[l + 1].x - _curvePts[l].x, _curvePts[l + 1].z - _curvePts[l].z));
+    for (let k = 1; k <= n; k++) {
+      _curve.getPoint((l + k / n) / legs, _at);
+      const step = Math.hypot(_at.x - px, _at.z - pz);
+      px = _at.x; pz = _at.z;
+      if (local ? terrain.isWaterAt(px, pz) : ctx.world.isWater(px, pz)) {
+        if (dry > DRY_GAP) _q.bridges++;
+        dry = 0; _q.water += step;
+      } else dry += step;
+    }
+  }
+}
+
+/** Emits `tool:preview` only when a number the player sees changes (ui rebuilds the pill each time). */
+function updateQuote(ctx, pts, placed, kind) {
+  if (pathChanged(pts)) { _q.len = pathLength(pts); _q.doneLen = pathLength(placed); measureWater(ctx, pts); }
+  const rate = metrePrice(kind), cash = ctx.modules.get('simulation') ? ctx.world.economy.cash : Infinity;
+  const len = Math.round(_q.len), cost = Math.round(_q.len * rate), affordable = _q.len * rate <= cash;
+  const doneLen = Math.round(_q.doneLen), doneCost = Math.round(_q.doneLen * rate), doneAffordable = _q.doneLen * rate <= cash;
+  const water = _q.bridges ? Math.max(1, Math.round(_q.water)) : 0, points = placed.length, s = _sent;
+  if (s.on && s.kind === kind && s.points === points && s.len === len && s.cost === cost && s.doneLen === doneLen && s.doneCost === doneCost
+    && s.affordable === affordable && s.doneAffordable === doneAffordable && s.water === water && s.bridges === _q.bridges) return;
+  s.on = true; s.kind = kind; s.points = points; s.len = len; s.cost = cost; s.doneLen = doneLen; s.doneCost = doneCost;
+  s.affordable = affordable; s.doneAffordable = doneAffordable; s.water = water; s.bridges = _q.bridges;
+  ctx.events.emit('tool:preview', { tool: 'road', kind, points, length: len, cost, affordable, doneLength: doneLen, doneCost, doneAffordable, water, bridges: _q.bridges });
+}
+
+function clearQuote(ctx) {
+  if (!_sent.on) return;
+  _sent.on = false; _q.n = 0;
+  ctx.events.emit('tool:preview', null);
+}
+
 function pathLength(points) {
   let len = 0;
   for (let i = 1; i < points.length; i++) len += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
@@ -110,7 +184,9 @@ function pathLength(points) {
 }
 
 /** Building cost of a path. (roads.KINDS[kind].cost is a routing weight, not money.) */
-export function roadCost(points, kind) { return pathLength(points) * (COST.roadPerMetre[kind] ?? COST.roadPerMetre.dirt); }
+export function roadCost(points, kind) { return pathLength(points) * metrePrice(kind); }
+
+function metrePrice(kind) { return COST.roadPerMetre[kind] ?? COST.roadPerMetre.dirt; }
 
 function commitPath(ctx, S, roads) {
   const points = S.road.points;
@@ -120,13 +196,27 @@ function commitPath(ctx, S, roads) {
   const pts = points.map((p) => [p.x, p.z]);
   const cost = roadCost(points, kind);
   if (!canAfford(ctx, cost, 'this road')) return;
+  const zones = keepZones(ctx);
   const ids = roads.addRoad(pts, kind) || [];
+  if (!ids.length) { ctx.events.emit('ui:notify', { level: 'warn', text: 'That road is too short to build' }); return; } // nothing built, nothing charged
   spend(ctx, cost, 'roads');
-  const state = { ids };
+  const state = { pieces: piecesOf(roads, ids) };
   S.undo.push({
     label: 'road:add',
-    undo(ctx) { const r = ctx.modules.get('roads'); if (r) for (const id of state.ids) r.removeRoad(id); spend(ctx, -cost, 'roads'); },
-    redo(ctx) { const r = ctx.modules.get('roads'); if (r) state.ids = r.addRoad(pts, kind) || []; spend(ctx, cost, 'roads'); },
+    undo(ctx) {
+      const r = ctx.modules.get('roads');
+      const gone = r ? takeAway(r, state.pieces) : 0;
+      if (!gone) return false;
+      r.rebuild?.();   // frees the cells under the road before the zones return
+      healZones(ctx, zones);
+      spend(ctx, -cost * gone, 'roads');   // the player gets back what really went
+    },
+    redo(ctx) {
+      const r = ctx.modules.get('roads'), again = r?.addRoad(pts, kind) || [];
+      if (!again.length) return false;
+      state.pieces = piecesOf(r, again);
+      spend(ctx, cost, 'roads');
+    },
   });
   ctx.events.emit('tool:applied', { tool: 'road', detail: { kind, points: points.length, cost: +cost.toFixed(0), ids } });
 }

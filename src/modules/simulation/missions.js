@@ -73,7 +73,7 @@ export const MISSIONS = Object.freeze([
   {
     id: 'fire-season',
     name: 'Fire Season',
-    brief: 'The long dry is here and the lightning is looking for fuel. Three wildfires will threaten the park — hold the line: protect the buildings and the range.',
+    brief: 'The long dry is here and the lightning is looking for fuel. The rains stay away until this is over, and three wildfires will threaten the park — hold the line: protect the buildings and the range.',
     // maxHa calibrated 15 → 20 on the demo park (seed 1): the weekly-water-drop defence loses
     // 15.62 ha while saving every building — three stamina-150 fires alone account for ~11.5 ha,
     // and a defence that saves buildings should not also lose the mission on area. Stars re-checked
@@ -133,6 +133,7 @@ export class MissionRunner {
     this.schedule = null;       // survive-fire: [{day, done}]
     this.fire = null;           // survive-fire: { buildings, haStart }
     this.rng = null;            // the mission's forked stream (days + places)
+    this.heldRain = false;      // survive-fire: true once it kept a calendar wet day dry
   }
 
   saveState() {
@@ -153,6 +154,7 @@ export class MissionRunner {
   start(id, day) {
     const m = typeof id === 'string' ? byId.get(id) : id && id.goal ? id : null;
     if (!m) return { ok: false, error: `unknown mission "${id}"` };
+    this._releaseSeason(day);                          // a mission replaced by another one
     this.reset();
     this.mission = m;
     this.status = 'active';
@@ -195,9 +197,20 @@ export class MissionRunner {
     }
   }
 
+  /** A fire season is dry: while one runs the calendar's rains wait (sim._season asks). */
+  holdsDry() { return this.status === 'active' && this.mission?.goal.type === 'survive-fire'; }
+
+  /** The mission is over after `lastDay`: rains it held back start the next day, as a whole wet season. A mission
+   * that never met the wet season leaves the calendar alone. */
+  _releaseSeason(lastDay) {
+    if (this.heldRain) this.sim.startWetSeason(lastDay + 1);
+    this.heldRain = false;
+  }
+
   /** Give up: back to no mission (no completed event — nothing was completed). */
   abandon() {
     if (this.status !== 'active') return;
+    this._releaseSeason(this.sim.clock.day);           // today was planned dry and stays dry
     this.reset();
   }
 
@@ -267,6 +280,7 @@ export class MissionRunner {
   step(day, report) {
     if (this.status !== 'active') return;
     const m = this.mission, g = m.goal;
+    if (this.holdsDry() && this.sim.calendarSeason(day) === 'wet') this.heldRain = true;
     if (g.type === 'population') {
       const n = report.population?.[g.species] ?? 0;
       this.progress = clamp01(n / g.n);
@@ -322,6 +336,7 @@ export class MissionRunner {
   }
 
   _won(day, stars) {
+    this._releaseSeason(day);
     this.status = 'won';
     this.endDay = day;
     this.stars = stars;
@@ -330,6 +345,7 @@ export class MissionRunner {
   }
 
   _failed(day, reason) {
+    this._releaseSeason(day);
     this.status = 'failed';
     this.endDay = day;
     this.detail = { ...(this.detail || {}), reason };

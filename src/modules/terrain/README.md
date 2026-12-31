@@ -33,6 +33,7 @@ getFeatures() → { river, pointOnRiver(t), kopjes, pans, escarpment } | null
 getWaterLevelAt(x, z) → number           // a pan's own level inside its footprint, else world.terrain.waterLevel
 isWaterAt(x, z) → boolean                // ground height below the LOCAL water body (pans included)
 getHeightTexture() → THREE.DataTexture   // R16F 513², updated on every edit — used by water depth/dust shaders
+getSurfaceHeight(x, z) → number          // height of the DRAWN ground; = world.getHeight() except on the cliff, see "Cliff rim"
 getMaterial() → THREE.MeshStandardMaterial  // the splat material, for other modules that want to match it
 normalAt(x, z, out = [0,1,0]) → out      // heightfield normal via central differences (array, not Vector3)
 
@@ -62,6 +63,35 @@ texel of all four textures read back from the GPU equals the CPU arrays, and all
 `normalAt()` (0 mismatches). Measured (SwiftShader container, radius 8–10): one `raise()` including every
 `terrain:modified` listener **39 ms → 0.73 ms**; held tools stroke **49 ms → 0.71 ms** per frame
 (p95 68 → 1.2 ms) together with zoning's deferral below.
+
+### Brush cost, round 2 (2026-12-30)
+The "14 ms mean, 34 ms peak" in the tools README is from 2026-09-25, before the rect-limited uploads above. Measured again
+with the real mouse in the full game (seed 1, quality=low, 16 m brush, CPU time of one brush call including every
+`terrain:modified` listener; terrain's own part = that minus the listeners):
+
+| held frame | before | after |
+|---|---|---|
+| Raise: median / mean / peak | 1.6 / 4.9 / 14.5 ms | 0.8 / 4.1 / 14.4 ms |
+| Smooth: median / mean / peak | 1.2 / 1.3 / 1.9 ms | 0.3 / 0.4 / 1.1 ms |
+| terrain's own part, mean (raise / smooth) | 1.0 / 1.0 ms | 0.3 / 0.15 ms |
+
+The raise mean and peak are not terrain: while the brush lifts wet ground, cells flip in zoning's no-build map and its
+listener rebuilds habitats and fences at once (mean 3.4, peak 13.3 ms). After the button is released there are one-off
+frames for the water mesh (~27 ms before and after in the game), the road rebuild (33–47 ms) and zoning (8–16 ms).
+What changed, all of it immediate (nothing is deferred, so save, undo and `world.getHeight()` need no flush):
+* `packControlRect` writes only the bytes an edit can change (biome weights, wetness). Moisture and the macro
+  noise depend on the generator alone; recomputing five noise octaves per sample was most of its cost.
+* A control texture is uploaded only when, and only for the rows where, a byte really changed. Most brush frames
+  change no biome, and an upload of `tCtl0`/`tCtl1` also rebuilt their mip chains.
+* Height min/max are tracked (`updateStats`) instead of rescanning 263 000 samples; a rescan happens only when the
+  sample holding an extreme was edited away from it, or when someone else bumped `terrain.version`.
+* `smooth()` copies the brush area instead of the whole heightfield.
+* The whole-map water mesh rebuild after a stroke near water took 22 → 11 ms in Node, but showed no gain in the game (26–32 → 27 ms).
+
+Proof of "same result": 700 random edits (every edit call, direct writes + `refreshRegion`, writes + zero raise as undo
+does, brushes on the highest and lowest point) run side by side against the previous code in Node. After every one,
+heights, biome, painted, the three control textures, the height texture, min/max/version, the mesh of every chunk off the
+cliff, and all events were byte-identical; replaying the upload ranges gave a GPU copy equal to the CPU arrays.
 
 ## Events
 
@@ -298,6 +328,27 @@ shots at 14 h / 18 h / 21.5 h against `main` — renders and composes correctly 
 real GPU. Cache key `terrain-splat-v11` at landing; **v12** after the V1 merge (#38 took v11, this
 branch bumped — see the V1 §2 section above).
 
+## Cliff rim (2026-12-30)
+The escarpment's top edge was a row of teeth. Cause: the generator's flutes (`ridged2D` at 26 m and 8.5 m, up to ~11 m
+deep) run out at the top of the face, and on the 2 m grid each ridge ends in a spire two to four samples wide. Not chunk
+LOD (there is none) and not the material: an untextured render of the same heights shows the same teeth, and choosing
+each quad's diagonal by height did not help.
+
+Heights and biome are untouched, because routes, habitats and saves hang on them. Only the mesh is softer: `mesh.js
+updateSurface` keeps a second array of drawn heights (`S.surf`), equal to the world heights except inside a band around
+the cliff mask (`buildRim`), where samples standing above their 7×7 Gaussian mean are cut towards it. Hollows are kept,
+so the flutes on the face survive. The band fades to 0 at the world border, where the apron joins, and is off
+within a build cell (4 m) of any road or building, which need the true height; after `road:changed` / `building:*` the band
+is checked again 40 frames later. Smoothing the whole band both ways was tried and rejected: the face melted.
+
+Same three cameras at quality=high before and after: the teeth are gone near and far, face and strata unchanged, 363 draw
+calls both times. Height and biome hashes of the loaded park are equal before and after. Up to 10.9 m is cut from a spire,
+nothing is raised by more than 0.4 m, and no road point, building or animal of seed 1's park is affected.
+
+**Things that stand on a cut spire now float**, because `props` seats them on the world height: 114 of 4742 items by more
+than 0.5 m (101 boulders, 13 shrubs), 28 of them by more than 1.5 m. Seen in the pictures only when zoomed in, as a few boulders
+hovering at the rim. The cure is in props: seat items on `getSurfaceHeight()`. The brush ring has the same offset there.
+
 ## Known gaps (honest)
 
 * **World-border seam fixed (2026-09-28).** A ruler-straight line crossed the game's default overview at
@@ -372,8 +423,9 @@ branch bumped — see the V1 §2 section above).
 * **Rock faces no longer tile (2026-12-24)**, `material.js: sampleFree`. On steep rock the X and Z projections
   cross-fade two randomly offset copies of the photo and are rotated, and `strata` adds undulating beds and water
   streaks. This costs 8 texture reads instead of 4 on steep rock pixels; frame time was **not** measured on a real
-  GPU. The 1.4 m detail normal (faded out by 220 m) still repeats close up, and the cliff's top edge is still
-  jagged at the 2 m height grid.
+  GPU. The 1.4 m detail normal (faded out by 220 m) still repeats close up.
+* **Cliff rim: drawn ground differs from walked ground (2026-12-30).** See "Cliff rim" above for how much, and what
+  that does to things standing there.
 * **Kopje boulders are still one shared parametric block generator** (superellipse + fracture
   planes) rather than hand-varied forms; three kopjes from three different seeds will feel like the
   same "species" of rock formation, just recombined.

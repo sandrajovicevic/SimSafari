@@ -77,7 +77,8 @@ work. Most of it was done with Claude Code, and some with Z Code.
 - **Things go wrong.** Droughts, wildfires, disease, locusts, poachers and bad press, with tools to fight back.
 - **Four missions** with one to three stars, or open-ended free play.
 - **Three advisors.** An ecologist, a treasurer and a village liaison tell you what they see in your park.
-- **Your park saves itself.** Keep as many named saves as you like, and carry on from the start screen.
+- **Your park saves itself.** Keep as many named saves as you like, and take a park to another computer
+  as a file.
 - **Field guide and quiz** covering every animal and plant in the game.
 - **Day and night**, weather, wet and dry seasons, and sound generated entirely in code.
 
@@ -152,7 +153,7 @@ inspect it.
 ### Your first ten minutes
 
 1. **Look around.** Pan with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, turn with the right mouse button, zoom
-   with the wheel. Watch a truck set off from the gate.
+   with the wheel. Trucks leave the gate from 7:00 to 16:00 while visitors are in the park.
 2. **Check your animals.** Click one to see how happy it is and what it needs, then click the ground inside a habitat to
    see that habitat's quality. The lowest score is where to start.
 
@@ -162,6 +163,9 @@ inspect it.
    habitat's *Food* section shows who is short.
 4. **Add water.** Press <kbd>4</kbd> and place a *Water Pump & Trough* in any dry habitat. Lack of water is the usual
    reason a habitat scores badly.
+
+   ![Zebras drinking at a water pump](docs/images/pump.jpg)
+
 5. **Check your team.** Press <kbd>P</kbd>. If a job is short-handed, hire someone. Set your ticket price here too.
 6. **Grow the park.** Press <kbd>3</kbd> and paint a new habitat, which fences itself. Connect it with a road
    (<kbd>2</kbd>), then release animals inside it (<kbd>5</kbd>, one per click).
@@ -187,6 +191,8 @@ flowchart TB
 
 - **Habitat quality** depends on grass, trees, water, space, cover and how close the predators are. Each species wants a
   different mix.
+- **Animals live in their habitat.** They stay inside its fence and walk to the river or a pump to drink. A habitat with
+  neither leaves them thirsty and unhappy.
 - **Happy animals breed.** Unhappy ones stop breeding, and after three bad days in a row they start to leave.
 - **Space and food set the limit.** A habitat supports only as many animals as its land and plants can feed.
 - **Predators need prey in the same habitat.** Lions eat zebra, wildebeest, buffalo, impala and warthog. Cheetahs eat
@@ -215,7 +221,7 @@ Press <kbd>G</kbd> to pick one. Each has a deadline and awards up to three stars
 | Event | What happens | What you can do |
 |---|---|---|
 | Drought | Water shrinks and thirsty species suffer first | Add water pumps; plant drought-hardy species |
-| Wildfire | Burns plants and buildings in the dry season | <kbd>8</kbd>: cut a firebreak or drop water |
+| Wildfire | Burns plants and buildings in the dry season. A burnt building is rebuilt for 40% of its price when you can afford it | <kbd>8</kbd>: cut a firebreak or drop water |
 | Locusts | Eat grass and shrubs after a drought breaks | <kbd>9</kbd>: spray the swarm |
 | Disease | One species falls ill and vet costs rise | Build a veterinary clinic and avoid overcrowding |
 | Poachers | Kill valuable animals | Hire rangers and build a ranger station. The liaison warns you when the risk rises |
@@ -284,7 +290,9 @@ Grass spreads quickly, shrubs slowly and trees very slowly.
 | Toilets | $21,000 | $140 | Happier visitors. Two count |
 | Car Park | $42,000 | $160 | Less crowding on busy days |
 
-Select a building and press *Demolish* to get half its price back.
+Select a building and press *Demolish* to get half its price back. A burnt ruin pays nothing.
+
+Select a dirt or gravel road to upgrade it where it lies; the button shows the price.
 
 </details>
 
@@ -323,8 +331,10 @@ When a saved park exists, the game opens with a start screen: continue, pick ano
 game keeps one autosave for this park and one for the park you played before it. Named saves (<kbd>L</kbd>) stay until
 you delete them.
 
-Saves live in your browser, on this computer and at this address. Clearing the browser's site data deletes them, and
-there is no export to a file.
+Saves live in your browser, on this computer and at this address, and clearing the browser's site data deletes them. To
+keep a copy or play on another computer, press <kbd>L</kbd> and choose **Export** next to a save. You get a file of about
+2 MB, such as `Serengeti-Ridge-day-13.safari`. On the other computer, choose **Import from file** in the same panel, then
+load the park. An import is always added as a new save and never replaces one.
 
 | | |
 |---|---|
@@ -336,7 +346,7 @@ there is no export to a file.
 |---|---|---|
 | <kbd>1</kbd> | Terrain | Hold and drag to raise, lower, flatten, smooth or paint |
 | <kbd>2</kbd> | Roads | Click to add points. **Double-click or press <kbd>Enter</kbd> to finish.** <kbd>Backspace</kbd> removes the last point. *Bulldoze* removes roads and buildings |
-| <kbd>3</kbd> | Zones | Hold and drag to paint. Habitats fence themselves |
+| <kbd>3</kbd> | Zones | Hold and drag to paint, for $94 a hectare. Habitats fence themselves |
 | <kbd>4</kbd> | Buildings | Click to place, <kbd>R</kbd> to rotate |
 | <kbd>5</kbd> | Animals | Click inside a habitat to release one animal |
 | <kbd>6</kbd> | Plants | Click to plant a patch |
@@ -462,28 +472,32 @@ SimSafari/
 | `npm run dev` | Development server with live reload |
 | `npm run build` | Production build in `dist/` |
 | `npm run lint` | Project rules, such as no unseeded randomness and no cross-module imports |
-| `node src/modules/simulation/test.mjs` | Simulation tests (275) |
+| `node src/modules/simulation/test.mjs` | Simulation tests (314) |
+| `node src/modules/animals/test.mjs` | Animal behaviour tests: water, fences, herds |
 | `node tools/guide-animals.test.mjs` | Field guide animal tests (124) |
 | `node tools/guide-ui.test.mjs` | Field guide and quiz tests (61) |
 | `node tools/fidelity.mjs --scenarios baseline` | Plays the real game and checks the outcome. 25 scenarios are available. Needs the dev server running |
+| `node tools/save-file.test.mjs` | Park file tests (20) |
+| `node tools/export-path.mjs` | Exports a park and imports it in a fresh browser. Needs the dev server running |
 | `node tools/save-path.mjs` | Saves, loads and continues the real game, and checks that nothing is lost. Needs the dev server running |
 | `node tools/player-path.mjs` | Plays the real game with mouse and keyboard and checks the results. Needs the dev server running |
 | `npm run shot -- --module terrain --preset overview` | Screenshot of one module. Needs the dev server running |
 
-The last three need a browser: run `npx playwright install chromium` once.
+The ones that play the game need a browser: run `npx playwright install chromium` once.
 
 Every module also has a showcase you can open on its own, for example
 `http://127.0.0.1:5173/?module=animals&preset=overview`.
 
-Lint, build and the simulation tests run on every pull request.
+Lint, build and the simulation, animal and park file tests run on every pull request.
 
 ## Known limitations
 
-- **Saves stay in one browser.** They cannot be exported or moved to another computer.
 - **Only tested in Chromium** (the engine of Chrome and Edge). Firefox and Safari are untested; reports are welcome.
 - **Desktop only.** There is no touch or small-screen layout.
 - **Frame rate hasn't been measured across graphics cards.** Reports are very welcome.
-- **Visual rough edges.** Cliff tops are jagged, and all truck guests share one body model.
+- **Visual rough edges.** Trucks turn round on the spot and appear and vanish at the gate, animals drink across the river
+  fence, and all truck guests share one body model. A few boulders cling to steep cliff faces.
+- **Births and deaths are easy to miss.** Newborns arrive full-size, and an animal that dies simply disappears.
 
 ## Contributing
 

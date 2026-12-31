@@ -10,12 +10,14 @@ import { bakePositionMaps } from './geom.js';
 import { bakeSkin, makeMaterials, skinSize } from './skin.js';
 import { evalPose } from './anim.js';
 import { Behaviour, STEP, STATES, wantsSleep } from './behaviour.js';
+import { Territory } from './territory.js';
 import { presets, stage } from './showcase.js';
 import { GltfPool, loadModel, ASSET_SPECIES, ASSET_VARIANTS, FIXTURES } from './gltfpool.js';
 
 const LOD_FAR = 250;      // beyond: half-detail rigid-pose instances, no shadow
 const CULL_DIST = 1400;
 const START_CAPACITY = 32;
+const JOIN_DIST = 150;    // a lone newcomer joins a herd of its kind this near, in the same habitat
 
 let ctx = null, group = null, S = null, beh = null, acc = 0, shadows = null;
 const pools = new Map();
@@ -290,10 +292,74 @@ function variantFor(spec, sex) {
   return 'default';
 }
 
+/** Habitat id of the zoning cell under (x, z), 0 outside every habitat. */
+function habitatAt(x, z) { const g = S.world.grid; return g.habitatId[S.world.cellAt(x, z).index] || 0; }
+
+// ---------- habitats: the walking map, and which habitat each herd calls home ----------
+
+const TERRITORY_EVENTS = ['zone:changed', 'building:placed', 'building:removed', 'road:changed', 'terrain:modified', 'terrain:ready'];
+const SETTLE_FRAMES = 12, WAIT_AT_MOST = 90;   // a brush stroke reports every frame: rebuild once it pauses (zoning waits 8)
+
+/** How much of its habitat's water need a building covers, by the simulation's own table. */
+function waterOf(b) {
+  try { return ctx.modules.get('simulation')?.getSim?.()?.building(b.type)?.water || 0; } catch { return b.type === 'pump' ? 1 : 0; }
+}
+
+function refreshTerritory() {
+  S.terrDirty = 0; S.terrQuiet = 0;
+  const terrain = ctx.modules.get('terrain'), world = S.world;
+  try {
+    S.terr.rebuild(terrain?.isWaterAt ? (x, z) => terrain.isWaterAt(x, z) : (x, z) => world.isWater(x, z), ctx.modules.get('simulation') ? waterOf : (b) => (b.type === 'pump' ? 1 : 0));
+    rehome();
+  } catch (err) { ctx.log.error('[animals] walking map', err); }
+}
+
+function setHabitat(h, hid) { h.habitat = hid; for (const m of h.members) m.habitatId = hid || null; }
+
+/** After habitats changed: every herd keeps its habitat, or takes the one it stands in, or one beside it. */
+function rehome() {
+  const habitats = S.world.habitats, at = { x: 0, z: 0, d: 0 };
+  for (const h of [...S.herds.values()]) {
+    let hid = habitats.has(h.habitat) ? h.habitat : 0;
+    if (!hid) for (const m of h.members) if ((hid = habitatAt(m.x, m.z))) break;
+    if (!hid && h.members.length) {
+      let best = 60;
+      for (const id of habitats.keys()) if (S.terr.nearestCell(h.members[0].x, h.members[0].z, id, at) && at.d < best) { best = at.d; hid = id; }
+    }
+    setHabitat(h, hid);
+    if (!hid) continue;
+    // a new fence through the herd: those on the far side now live there
+    for (const m of h.members.slice()) {
+      const own = habitatAt(m.x, m.z);
+      if (!own || own === hid || m._out) continue;
+      h.members.splice(h.members.indexOf(m), 1);
+      const to = herdNear(m.species, m.x, m.z, own) || newHerd(m._spec, m.x, m.z, h.home.r, 1);
+      to.members.push(m); m.herd = to.id; m.habitatId = to.habitat; m._hasTarget = false;
+    }
+    if (!S.terr.inside(h.home.x, h.home.z, hid, false) && S.terr.nearestCell(h.home.x, h.home.z, hid, at)) { h.home.x = at.x; h.home.z = at.z; }
+    if (!S.terr.inside(h.tx, h.tz, hid, false)) { h.tx = h.home.x; h.tz = h.home.z; h.timer = 0; }
+    if (!h.members.length) S.herds.delete(h.id);
+  }
+}
+
+/** The nearest herd of this species living in habitat `hid` with a member within JOIN_DIST, or null. */
+function herdNear(species, x, z, hid, not = null) {
+  let herd = null, best = JOIN_DIST;
+  for (const h of S.herds.values()) {
+    if (h.species !== species || (h.habitat || 0) !== hid) continue;
+    for (const m of h.members) {
+      if (m === not) continue;
+      const d = Math.hypot(m.x - x, m.z - z);
+      if (d < best) { best = d; herd = h; }
+    }
+  }
+  return herd;
+}
+
 function newHerd(spec, x, z, r, count) {
   const id = S.nextHerd++;
   const spread = Math.max(6, Math.sqrt(count) * spec.body.bodyLen * 2.2);
-  const h = { id, species: spec.id, members: [], home: { x, z, r }, tx: x, tz: z, cx: x, cz: z, timer: S.rng.range(5, 20), intent: 'graze', water: null, spread };
+  const h = { id, species: spec.id, members: [], home: { x, z, r }, tx: x, tz: z, cx: x, cz: z, timer: S.rng.range(5, 20), intent: 'graze', water: null, spread, habitat: habitatAt(x, z) };
   S.herds.set(id, h);
   return h;
 }
@@ -311,9 +377,13 @@ function spawn(species, x, z, count = 1, opts = {}) {
   if (!spec) { ctx.log.warn(`unknown species "${species}"`); return []; }
   const rng = S.rng, world = S.world;
   const ids = [];
-  const herd = opts.herd !== undefined ? S.herds.get(opts.herd) : newHerd(spec, x, z, opts.homeRadius ?? (count > 1 ? 35 + count * 3 : 25), count);
+  // one animal (bought, or born to the simulation) joins its kind; a group released together is a herd of its own
+  const here = habitatAt(x, z);
+  const joined = opts.herd !== undefined ? S.herds.get(opts.herd) : count === 1 && here && !opts.hold ? herdNear(species, x, z, here) : null;
+  const herd = joined || newHerd(spec, x, z, opts.homeRadius ?? (count > 1 ? 35 + count * 3 : 25), count);
   const baseHeading = opts.heading ?? rng.float() * Math.PI * 2;
   const spacing = spec.body.bodyLen * 1.6 + 0.6;
+  const home = herd.habitat || 0;
   const cluster = opts.spread ?? Math.max(spacing * 1.2, Math.sqrt(count) * spacing * 0.9);
   for (let i = 0; i < count; i++) {
     let px = x, pz = z;
@@ -323,9 +393,11 @@ function spawn(species, x, z, count = 1, opts = {}) {
         px = x + Math.cos(ang) * rad; pz = z + Math.sin(ang) * rad;
         let ok = true;
         for (const m of herd.members) { const dx = m.x - px, dz = m.z - pz; if (dx * dx + dz * dz < spacing * spacing) { ok = false; break; } }
+        if (home && habitatAt(px, pz) !== home) ok = false;     // released inside the fence
         if (ok && !(world.terrain.waterLevel > -1e8 && world.isWater(px, pz) && species !== 'hippo')) break;
       }
     }
+    if (home && habitatAt(px, pz) !== home) { px = x; pz = z; }      // no room found: where the group was released
     const sex = opts.sex ?? (rng.float() < (spec.id === 'lion' ? 0.25 : 0.5) ? 'male' : 'female');
     const variant = variantFor(spec, sex);
     const pool = getPool(spec, variant);
@@ -333,7 +405,7 @@ function spawn(species, x, z, count = 1, opts = {}) {
     const id = opts.id ?? world.nextId('an');
     const a = {
       id, species, variant, sex, x: px, z: pz, y: world.getHeight(px, pz), heading: baseHeading + rng.range(-0.35, 0.35), speed: 0,
-      state: 'idle', herd: herd.id, needs: { food: rng.range(0.5, 0.95), water: rng.range(0.45, 0.95), rest: rng.range(0.5, 1), safety: 1, social: 0.7 },
+      state: 'idle', herd: herd.id, habitatId: herd.habitat || null, needs: { food: rng.range(0.5, 0.95), water: rng.range(0.45, 0.95), rest: rng.range(0.5, 1), safety: 1, social: 0.7 },
       happiness: 0.6, age: rng.range(2, 12),
       _spec: spec, _dims: pool.dims, _pool: pool, _slot: slot,
       _rot: new Float32Array(pool.nb * 3), _off: new Float32Array(pool.nb * 3),
@@ -341,6 +413,7 @@ function spawn(species, x, z, count = 1, opts = {}) {
       _lookYaw: 0, _lookTarget: 0, _lookTimer: rng.range(0, 4), _targetSpeed: 0, _desired: 0,
       _tx: px, _tz: pz, _hasTarget: false, _arrive: null, _timer: 0, _hold: opts.hold ?? 0, _seed: rng.float(),
       _pitch: 0, _roll: 0, _earFlickL: -10, _earFlickR: -10, _nextFlick: rng.range(0, 4), _fleeFrom: null, _prey: null,
+      _out: false, _side: 0, _hunt: 0, _wx: px, _wz: pz, _vx: px, _vz: pz, _via: 0,
       _scale: (opts.scale ?? rng.range(0.93, 1.07)) * (sex === 'male' && (spec.id === 'lion' || spec.id === 'elephant') ? 1.06 : 1),
       _posed: false,
     };
@@ -363,19 +436,14 @@ function spawn(species, x, z, count = 1, opts = {}) {
 function relocate(id, x, z) {
   const a = S.byId.get(id);
   if (!a || !S.world.inBounds(x, z)) return false;
-  const old = S.herds.get(a.herd), here = S.world.grid.habitatId[S.world.cellAt(x, z).index];
-  let herd = null, best = 80;
-  for (const h of S.herds.values()) {
-    if (h.species !== a.species || h === old || !h.members.length) continue;
-    const m = h.members[0], d = Math.hypot(m.x - x, m.z - z);
-    if (d < best && S.world.grid.habitatId[S.world.cellAt(m.x, m.z).index] === here) { best = d; herd = h; }
-  }
-  if (old) { const i = old.members.indexOf(a); if (i >= 0) old.members.splice(i, 1); if (!old.members.length) S.herds.delete(old.id); }
+  const old = S.herds.get(a.herd);
+  let herd = herdNear(a.species, x, z, habitatAt(x, z), a);
+  if (old) { const i = old.members.indexOf(a); if (i >= 0) old.members.splice(i, 1); if (!old.members.length && old !== herd) S.herds.delete(old.id); }
   herd = herd || newHerd(a._spec, x, z, 25, 1);
   herd.members.push(a);
-  a.herd = herd.id;
+  a.herd = herd.id; a.habitatId = herd.habitat || null;
   a.x = a._tx = x; a.z = a._tz = z; a.y = S.world.getHeight(x, z);
-  a.speed = a._targetSpeed = 0; a._hasTarget = false; a._arrive = null; a._prey = null; a._fleeFrom = null;
+  a.speed = a._targetSpeed = 0; a._hasTarget = false; a._out = false; a._arrive = null; a._prey = null; a._fleeFrom = null;
   beh.setState(a, 'idle', S.rng.range(4, 10));
   snapBlends(a);
   S.events.emit('animal:moved', { id, species: a.species });
@@ -394,7 +462,7 @@ function removeNow(id, reason = 'removed') {
   const h = S.herds.get(a.herd);
   if (h) { drop(h.members); if (!h.members.length) S.herds.delete(h.id); }
   a._spec = null;
-  S.events.emit('animal:died', { id, species: a.species, reason });
+  S.events.emit('animal:died', { id, species: a.species, reason, habitat: a.habitatId || 0 });
   return true;
 }
 
@@ -424,7 +492,14 @@ function restoreAll(data) {
     if (d.state === 'flee' || d.state === 'chase' || d.state === 'stalk') { a._hasTarget = false; beh.setState(a, 'alert', 2); }
   }
   for (const h of [...S.herds.values()]) if (!h.members.length) S.herds.delete(h.id);
+  // parks saved before herds had a habitat: it is the one round their home, and those that strayed walk back to it
+  for (const h of S.herds.values()) {
+    if (h.habitat !== undefined) continue;
+    h.habitat = habitatAt(h.home.x, h.home.z);
+    for (const m of h.members) if (h.habitat && habitatAt(m.x, m.z) !== h.habitat) m._out = true;
+  }
   S.nextHerd = data.nextHerd;
+  refreshTerritory();
   S.rng.setState(data.rng);
 }
 
@@ -463,8 +538,8 @@ const api = {
   },
   setState(id, state, hold = 0) { const a = S.byId.get(id); if (!a || !STATES.includes(state)) return false; beh.setState(a, state, 30); a._hold = hold; snapBlends(a); return true; },
   addWaterPoint(x, z, nx = 0, nz = 1) { S.water.push({ x, z, nx, nz }); },
-  waterPoints: () => S.water.slice(),
-  herds: () => [...S.herds.values()].map((h) => ({ id: h.id, species: h.species, count: h.members.length, home: { ...h.home }, target: [h.tx, h.tz], intent: h.intent })),
+  waterPoints: () => S.water.concat(S.terr.points),
+  herds: () => [...S.herds.values()].map((h) => ({ id: h.id, species: h.species, count: h.members.length, home: { ...h.home }, target: [h.tx, h.tz], intent: h.intent, habitat: h.habitat || 0 })),
   states: () => STATES.slice(),
   stats() {
     let near = 0, far = 0, tris = 0;
@@ -491,9 +566,11 @@ export default {
       ctx, world: ctx.world, rng: ctx.rng.fork('sim'), events: ctx.events, time: 0,
       animals: [], byId: new Map(), herds: new Map(), predators: [], prey: [], water: [], nextHerd: 1,
       qualityFn: null, inStep: false, toRemove: [], stageMeshes: [], remove, _n: new THREE.Vector3(),
+      terr: new Territory(ctx.world), terrDirty: 1, terrQuiet: 0,
     };
     beh = new Behaviour(S);
     acc = 0;
+    for (const ev of TERRITORY_EVENTS) ctx.events.on(ev, () => { if (S) { S.terrDirty = S.terrDirty || 1; S.terrQuiet = 0; } }, 'animals');
     try {
       shadows = new ContactShadows();
       shadows.refreshSun();
@@ -501,12 +578,14 @@ export default {
     } catch (err) { shadows = null; ctx.log.error(err); }
     try {
       const zoning = ctx.modules.get('zoning');
-      if (zoning?.getHabitatQuality) S.qualityFn = (herd, species) => zoning.getHabitatQuality(herd, species);
+      S.mayCatch = (habitat) => ctx.modules.get('simulation')?.mayCatch?.(habitat) ?? true; // looked up late: simulation starts after us
+      if (zoning?.getHabitatQuality) S.qualityFn = (habitat, species) => zoning.getHabitatQuality(habitat, species);
     } catch (err) { ctx.log.warn('zoning habitat quality unavailable', err); }
     try { await loadModels(); } catch (err) { ctx.log.warn('authored models unavailable', err); }
     ctx.log.info(`animals ready: ${SPECIES_IDS.length} species, ${models.size} authored`);
   },
 
+  beforeSave() { if (S.terrDirty) refreshTerritory(); },
   save: () => ({ animals: S.animals.map(saveAnimal), herds: [...S.herds.values()].map((h) => ({ ...h, members: null })), nextHerd: S.nextHerd, water: S.water, rng: S.rng.getState() }),
   restore: restoreAll,
 
@@ -515,6 +594,7 @@ export default {
     S.time = t;
     const world = S.world;
     const live = !world.time.paused || ctx.isShowcase;
+    if (S.terrDirty && (++S.terrQuiet >= SETTLE_FRAMES || ++S.terrDirty > WAIT_AT_MOST)) refreshTerritory();
     if (live) {
       acc += dt;
       let n = 0;

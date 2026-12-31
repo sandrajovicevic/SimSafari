@@ -51,7 +51,8 @@ generated:
   `terrain:ready` listener; the showcase path calls `props.scatter({})` explicitly (that listener is
   gated on `!ctx.isShowcase`, so a lone `?module=park` run would otherwise be bare ground).
 * **Four safari vehicles on tour** (`traffic.startTour({from, stops, durationHours: 4})`), routed from
-  the gate to different combinations of the four habitats via real graph node ids.
+  the gate to different combinations of the four habitats via real graph node ids. Each runs once and ends back at the
+  gate; later tours are `traffic`'s own (its README, "Tours").
 * **Simulation at normal speed** (`ctx.app.setSpeed(0.05)`, the top bar's 1×; until 2026-12-25 this was `1`, twenty times too fast) with a staffed, volume-priced opening economy
   (round 3, `build.js` step 8b): $15 tickets (the arrival model's price factor clamps at 2.0 —
   ≈$12 and below all arrive identically — so $15 sells the same crowds for more at the gate),
@@ -90,7 +91,8 @@ completes they start that mission via `simulation.startMission(id)` and toast it
 {
   gate: {x,z,nodeId}, lodgeSite: {x,z,nodeId},
   habitats: { plains|browsers|predators|wetland: {id,name,x,z,radius} },
-  buildings: { gate|lodge|restaurant|shop|ranger|parking|hideWetland|hidePlains|tower: {id,x,z,forced} },
+  buildings: { gate|lodge|restaurant|shop|ranger|parking|cottage|pumpPlains|pumpBrowsers|pumpPredators|
+               hideWetland|hidePlains|tower: {id,x,z,rot,forced} },   // `tents` is an array and reports undefined fields
   animals: { plains|browsers|predators|wetland: <count spawned> },
   vehicles: [vehicleId, ...],   // the four tour vehicles
   roads: <roads.stats() at build time>,
@@ -133,6 +135,9 @@ re-anchors its camera onto whatever actually got placed for the active seed, fol
 
 ## Gameplay-loop verification (measured)
 
+**Historical.** All economy numbers in this section were measured on the always-dry park, before seasons were turned on
+(2026-12-25); simulation README "Seasons and weather" has the later figures.
+
 **Re-run 2026-09-25** (`node tools/fidelity.mjs`, all 11 scenarios, 0 console errors, determinism identical)
 after the plains habitat was moved off the river (2026-09-24). Conclusions unchanged; numbers moved:
 net $/day at $10/12/15/20/25/40/60 = −597/−47/**+627**/−1,157/−2,497/−4,629/−5,906 (arrivals
@@ -169,6 +174,8 @@ means +$383/day and the ecology is healthy at every measured price. The economic
 inelastic above the clamp (≤$12) — ticket price below ~$12 is donated margin.
 
 ## Measured performance
+
+**Historical** (2026-09-05): before the camp tiers, the photo textures and the 2026-12-23 models. Not re-measured.
 
 SwiftShader software GL, seed 1, 1920×1080 (fps in the shots' JSON is *not* a GPU number; draws,
 triangles and errors are real). Every preset: **ready, 0 console errors, all modules `ok`** —
@@ -243,15 +250,8 @@ these rates) — the obvious player move is to build more of the mid tier.
 
 ## Known gaps (honest)
 
-* **2026-09-24 wrong-scene fixes (critic park-round4 #1/#2).** `habitat` framed a river because the
-  plains habitat itself was sited ON the channel, 60 m from the wetland anchor (seed 1: plains
-  (-3,99)); build.js now requires the plains anchor to be >= 45 m from water and clear of the
-  wetland disc (no extra rng draws). This moves the plains herd, so `tools/fidelity.mjs` economy
-  numbers recorded below predate it and need a re-run. `close` aimed at the lodge SITE anchor, but the
-  lodge can land up to 60 m away; it now aims at the placed lodge's terrace. The pool was never
-  visible from any angle: buildings/lodge.js buried the water inside a solid terrace slab (fixed
-  there). Verified on seed 1 (960×540). Still true: two tents intrude on `close`'s foreground
-  corners, and `habitat` trades the hide/fence for legible animals (at 80-100 m they were specks).
+* **Preset framing.** Two tents intrude on `close`'s foreground corners, and `habitat` trades the hide/fence for legible
+  animals (at 80-100 m they were specks).
 * **`newGame(seed)` only reseeds terrain and this module's own placement rng, not every module's
   internal randomness.** Every other module forks its own `ctx.rng` once, at `ModuleRegistry._makeCtx`
   time, from whatever `world.seed` the `World` was constructed with — before `park.init()` (last in
@@ -260,7 +260,8 @@ these rates) — the obvious player move is to build more of the mid tier.
   `animals`'/`props`'/`buildings`' *own* per-module rng streams are unaffected — a genuinely fresh game
   would need those modules to expose a reseed hook, which none currently do. Documented rather than
   worked around: this is a real limitation of the module contract (§2), not something `park` can fix
-  from outside `src/core/`.
+  from outside `src/core/`. The start screen's "Start a new park" builds on the seed the page was opened with, so players do not
+  meet this; only code that calls `newGame()` with another seed does.
 * **The `tour` showcase preset spawns one extra vehicle** directly beside whichever habitat the camera
   is framing (`traffic.spawn('safari', ...)` at the nearest road point), on top of the four tour
   vehicles the demo always builds. A screenshot's settle window is a few seconds of sim time — nowhere
@@ -289,10 +290,8 @@ these rates) — the obvious player move is to build more of the mid tier.
   changes its generator's feature counts or scale, the "most open loop vertex" / "nearest-kopje loop
   vertex" heuristic may need retuning — it is seed-general, not hardcoded to specific coordinates, but
   has only been validated against the current savannah generator.
-* **No village/staff housing, no second lodge tier (tented camp), no feeding stations/water pumps** —
-  the spec's minimum viable lodge complex (lodge, restaurant, shop, ranger, parking) is built; several
-  other catalogue types (`tent`, `house`, `feeder`, `pump`, `toilets`, `fencegate`) exist in `buildings`
-  but are not part of the default demo layout. Would be straightforward additions with the same
+* **No staff houses, feeding station, toilets, clinic or workshop in the demo.** These catalogue types exist in `buildings`
+  and the player can build them; the default layout does not. Would be straightforward additions with the same
   `placeBuilding()` helper.
 * **Habitat quality/prey-predator scoring depends on `sim.reconcileFromWorld()` being called after
   animals are spawned** (since this module bypasses `simulation.buyAnimals()` and calls

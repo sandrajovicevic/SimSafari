@@ -11,7 +11,7 @@ import { computeBiodiversity } from './biodiversity.js';
 import { advise } from './advisors.js';
 import { LocustSwarms } from './locusts.js';
 import { rainfallFit } from '../../core/Plants.js';
-import { STRESS, LOCUSTS as LOC, LICKS } from './tables.js';
+import { STRESS, CARE, LOCUSTS as LOC, LICKS } from './tables.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -41,6 +41,9 @@ function buildingKind(type) {
   for (const b of BUILDINGS) for (const m of b.match) if (t.includes(m)) return b;
   return BUILDINGS[BUILDINGS.length - 1];
 }
+
+/** A building under construction or burnt down gives the park nothing: no water, beds, income or comfort. */
+function inService(b) { return !!b && b.state !== 'construction' && b.state !== 'building' && b.state !== 'burnt'; }
 
 function edgeLength(edge) {
   if (Number.isFinite(edge.length) && edge.length > 0) return edge.length;
@@ -134,6 +137,8 @@ export class Simulation {
     this.attraction = 0;
     this.roadComfort = 0.15;
     this.staffCoverage = {};
+    this.condition = CARE.maintenanceAt; // roads and buildings: follows maintenance coverage slowly
+    this.gateOpen = true; this._gateTold = false;
     this.dayPlan = { arrivals: 0, weatherFactor: 1, seasonFactor: 1 };
     this.departures = new Float64Array(24);
     this.todayArrivals = 0;
@@ -155,6 +160,9 @@ export class Simulation {
     this.vegToday = { rain: 0, stepMs: 0, changed: null };
     // Wave P2 fire counters + Wave P3 mission/biodiversity state: reset() must return a run to the
     // byte-identical start (natural-fire recency and the ignition counter are part of that)
+    this.seasonShift = 0;
+    this.hunted = new Map();       // habitat → animals lions caught in view, not yet set against the day's hunting
+    this._fireSeenBuildings = new Set(); // burnt down and not rebuilt yet
     this.firesIgnited = 0;
     this._lastNaturalFire = -999;
     this._bioCache = null;
@@ -186,7 +194,6 @@ export class Simulation {
 
   /** Restart with a new seed. Keeps the world (habitats, buildings, roads) and restores the starting population. */
   reset(seed = this.seed) {
-    this._fireSeenBuildings = new Set();
     this.rng = new Rng(seed);
     this.seed = seed;
     const w = this.world;
@@ -214,7 +221,14 @@ export class Simulation {
   /** Continue from saveState(): the next days run exactly as they would have without the interruption. */
   restoreState(s) {
     const w = this.world;
-    Object.assign(this, s.fields);
+    // fields that saves from before 2026-12-30 lack: this game's own values must not leak into them
+    this.hunted = new Map();
+    this.seasonShift = 0; this.condition = CARE.maintenanceAt; this.gateOpen = true; this._gateTold = false;
+    this._fireSeenBuildings = new Set();
+    // a park can come from a file: its values never replace a method or a link to the rest of the game
+    for (const k of Object.keys(s.fields)) if (!NOT_SAVED.has(k) && typeof this[k] !== 'function') this[k] = s.fields[k];
+    // those saves also remember every building that ever burnt, rebuilt or not
+    if (!('seasonShift' in s.fields)) for (const id of [...this._fireSeenBuildings]) if (w.buildings?.get(id)?.state !== 'burnt') this._fireSeenBuildings.delete(id);
     this.rng.setState(s.rng);
     this.veg.restoreState(s.veg); this._food.clear();
     this.mission.restoreState(s.mission); this.locusts.restoreState(s.locusts);
@@ -276,7 +290,7 @@ export class Simulation {
     b = { ...buildingKind(type), type };
     let ext = null;
     try { ext = this.hooks.buildingInfo?.(type) || null; } catch { ext = null; }
-    if (ext) for (const k of ['upkeep', 'beds', 'quality', 'rate', 'closeness', 'water', 'shop', 'vet', 'morale', 'efficiency', 'patrol', 'lodgeQuality', 'tier']) if (Number.isFinite(ext[k]) || typeof ext[k] === 'string') b[k] = ext[k];
+    if (ext) for (const k of ['cost', 'upkeep', 'beds', 'quality', 'rate', 'closeness', 'water', 'shop', 'vet', 'morale', 'efficiency', 'patrol', 'lodgeQuality', 'tier']) if (Number.isFinite(ext[k]) || typeof ext[k] === 'string') b[k] = ext[k];
     this._buildingCache.set(type, b);
     return b;
   }
@@ -445,7 +459,7 @@ export class Simulation {
     let waterholes = 0, hidesNear = 0, feed = 0;
     if (w.buildings && w.grid && typeof w.cellAt === 'function') {
       for (const b of w.buildings.values()) {
-        if (!b || !this._inHabitat(b, hid)) continue;
+        if (!inService(b) || !this._inHabitat(b, hid)) continue;
         const k = this.building(b.type);
         if (k.water) waterholes += k.water; if (k.closeness) hidesNear++; if (k.feed) feed += k.feed;
       }
@@ -611,7 +625,6 @@ export class Simulation {
    */
   _fireStep(rain) {
     const veg = this.veg, w = this.world, season = this._season();
-    const drought = this._eventStrength('drought');
     const wind = w.weather?.wind || { x: 1, z: 0 };
     // natural strike: dry season, essentially rainless day, none recently
     // (`rain` is what the plants get, 0.4 on an ordinary dry day: the sky's own rain decides whether it is a dry day)
@@ -628,10 +641,16 @@ export class Simulation {
       }
     }
     const before = veg.fireVersion;
-    veg.stepFire({ rain, drought, windX: wind.x ?? 0, windZ: wind.z ?? 0, day: this.clock.day });
+    veg.stepFire({ rain, windX: wind.x ?? 0, windZ: wind.z ?? 0, day: this.clock.day });
     if (veg.fireVersion !== before) this._emit('fire:changed', { version: veg.fireVersion, stats: veg.fireStats() });
     this._fireBuildings();
   }
+
+  /** The park rebuilt a burnt building ('fire:rebuilt'): it works again, and it can burn again. */
+  noteRebuilt(id) { this._fireSeenBuildings.delete(id); this._staleHabitats(); }
+
+  /** Measure every habitat again at the next look (kept objects: only their day key goes). */
+  _staleHabitats() { for (const h of this.habitatStats.values()) h.key = ''; }
 
   /** Burnt buildings: any burning 16 m vegetation cell that OVERLAPS a building's footprint emits
    * fire:building once. AABB-vs-cell test on the whole cell (not just its centre), so small hides in
@@ -639,7 +658,6 @@ export class Simulation {
   _fireBuildings() {
     const veg = this.veg, w = this.world;
     if (!w.buildings?.size) return;
-    if (!this._fireSeenBuildings) this._fireSeenBuildings = new Set();
     const B = veg.burn, N = veg.nCells;
     const half = w.half ?? w.size / 2, cell = veg.cell;
     for (let i = 0; i < N; i++) {
@@ -652,10 +670,11 @@ export class Simulation {
         const hw = (b.w ?? 8) / 2, hd = (b.d ?? 8) / 2;
         if (cx1 >= b.x - hw && cx0 <= b.x + hw && cz1 >= b.z - hd && cz0 <= b.z + hd) {
           this._fireSeenBuildings.add(b.id);
-          const rebuildCost = Math.round((this.building(b.type)?.cost ?? 5000) * 0.4);
+          const rebuildCost = Math.round((this.building(b.type).cost ?? 5000) * CONST.rebuildShare);
           this._emit('fire:building', { id: b.id, type: b.type, x: b.x, z: b.z, day: this.clock.day, rebuildCost });
           this.mission.noteBuildingLost(); // Wave P3: counts against a survive-fire mission's limit
-          this._addEvent(this.clock.day, { type: 'fire', level: 'error', text: `The ${b.type} at ${Math.round(b.x)}, ${Math.round(b.z)} caught fire and burned down!` });
+          this._addEvent(this.clock.day, { type: 'fire', level: 'error', text: `The ${b.type} at ${Math.round(b.x)}, ${Math.round(b.z)} caught fire and burned down! Rebuilding it costs $${rebuildCost.toLocaleString('en-US')}.` });
+          this._staleHabitats(); // a burnt pump waters nothing from today on
         }
       }
     }
@@ -727,7 +746,7 @@ export class Simulation {
     const h0 = Math.floor(c.prevHour), h1 = Math.floor(c.hour);
     if (h1 !== h0) this._hourBoundary(h1);
     // continuous visitor arrivals inside the gate window
-    if (c.hour >= CONST.gateOpen && c.hour < CONST.gateClose) {
+    if (this.gateOpen && c.hour >= CONST.gateOpen && c.hour < CONST.gateClose) {
       const slot = Math.floor(c.hour);
       const n = this.dayPlan.arrivals * ARRIVAL_PROFILE[slot] * simDt;
       this._arrivalAcc = (this._arrivalAcc || 0) + n;
@@ -754,6 +773,7 @@ export class Simulation {
   }
 
   _hourBoundary(h) {
+    this.checkGate();
     const leaving = this.departures[h];
     if (leaving > 0) { this.inPark = Math.max(0, this.inPark - leaving); this.departures[h] = 0; }
     if (h === 17) {
@@ -768,10 +788,31 @@ export class Simulation {
     if (h === 9 && this._overnight > 0) { this.inPark = Math.max(0, this.inPark - this._overnight); this._overnight = 0; }
   }
 
+  /** Visitors come in by an entrance gate that works. Looked at every hour and when a building comes or goes; the
+   * player is told once each time the last gate is gone (an empty world, before anything is built, says nothing). */
+  checkGate(tell = true) {
+    const w = this.world;
+    let open = !w.buildings;
+    if (!open) for (const b of w.buildings.values()) if (inService(b) && this.building(b.type).entrance) { open = true; break; }
+    if (open) this._gateTold = false;
+    else if (tell && !this._gateTold && (w.buildings.size > 0 || this.count() > 0)) {
+      this._gateTold = true;
+      let ruin = false;
+      for (const b of w.buildings.values()) if (b?.state === 'burnt' && this.building(b.type).entrance) ruin = true;
+      this._notify('warn', ruin ? 'The entrance gate burned down: no visitors can come in until it is rebuilt' : 'The park has no entrance gate: no visitors can come in. Build one beside a road');
+    }
+    return (this.gateOpen = open);
+  }
+
   // ------------------------------------------------------------------ daily plan
 
-  /** The calendar: dry and wet seasons take turns, starting dry on day 1. */
-  _season() { return Math.floor((this.clock.day - 1) / CONST.seasonLength) % 2 === 0 ? 'dry' : 'wet'; }
+  /** The calendar: dry and wet seasons take turns, starting dry on day 1. `seasonShift` days were added by a
+   * fire-season mission that held the rains back. */
+  calendarSeason(day) { return Math.floor((day - 1 - this.seasonShift) / CONST.seasonLength) % 2 === 0 ? 'dry' : 'wet'; }
+  /** Today's season: the calendar's, except that a fire-season mission stays dry to its end. */
+  _season() { return this.mission.holdsDry() ? 'dry' : this.calendarSeason(this.clock.day); }
+  /** Move the calendar so that `day` is the first day of a wet season. */
+  startWetSeason(day) { this.seasonShift = day - 1 - CONST.seasonLength; }
 
   /** Today's weather, rolled once per day: the wet season rains on ~40 % of its days, the dry season on ~5 %.
    * environment only shows it (setWeather hook). The opening day keeps the sky the game starts with. */
@@ -784,7 +825,8 @@ export class Simulation {
     const rain = this.rng.bool(wet ? 0.4 : 0.05) ? this.rng.range(0.3, 1) : 0;
     const cloud = clamp01(rain > 0 ? 0.6 + rain * 0.4 : this.rng.range(0, wet ? 0.6 : 0.35));
     try { this.hooks.setWeather?.({ season, rain, cloud }); } catch (e) { this._log('setWeather hook failed: ' + e.message); }
-    if (this.clock.day > this._firstDay && (this.clock.day - 1) % CONST.seasonLength === 0) {
+    const before = this.dayPlan.season; // yesterday's plan is still in place here
+    if (this.clock.day > this._firstDay && before && before !== season) {
       this._notify('info', wet ? 'The wet season has begun: plants grow faster, fewer visitors come, and locusts may follow the rain'
         : 'The dry season has begun: visitors return, water runs short, and lightning can start fires');
     }
@@ -859,7 +901,7 @@ export class Simulation {
       population: this.population(), happiness: this.happinessBySpecies(), habitats: popInfo.habitats,
       born: popInfo.born, died: popInfo.died, left: popInfo.left, predation: popInfo.predation,
       staff: Object.fromEntries(STAFF_ORDER.map((r) => [r, this.staff[r].n])), staffCoverage: this.staffCoverage,
-      morale: +this.morale.toFixed(3), prosperity: +this.prosperity.toFixed(3), efficiency: +this.efficiency.toFixed(3),
+      morale: +this.morale.toFixed(3), prosperity: +this.prosperity.toFixed(3), efficiency: +this.efficiency.toFixed(3), condition: +this.condition.toFixed(3),
       spend: Object.fromEntries(Object.entries(this.spendToday).map(([k, v]) => [k, Math.round(v)])),
       season: this.dayPlan.season, weather: this.dayPlan.weather, loans: Math.round(w.economy?.loans || 0), bankrupt: this.bankrupt,
       vegetation: { ...this.vegToday },
@@ -867,6 +909,7 @@ export class Simulation {
       lodging: this.lodgingToday || this._lodgingNow(),
       rainfall: { rain: +this.veg.lastRain.toFixed(3), stressed: [...new Set(this._stressed)] },
       locusts: this.locusts.stats(),
+      fire: this._fireToday(),
       villageTrust: +this.trust.toFixed(3),
       poachRisk: +this.todayPoachP.toFixed(4),
       events: this.eventsToday.slice(), activeEvents: this.activeEvents.map((e) => ({ type: e.type, daysLeft: e.until - day, species: e.species })),
@@ -897,7 +940,7 @@ export class Simulation {
     let beds = 0, quality = 0, extra = 0, count = 0;
     const w = this.world;
     if (w.buildings) for (const b of w.buildings.values()) {
-      if (!b || b.state === 'construction' || b.state === 'building' || b.state === 'burnt') continue;
+      if (!inService(b)) continue;
       const k = this.building(b.type);
       if (k.beds) { beds += k.beds; quality += k.quality ?? 0.6; count++; }
       if (k.lodgeQuality) extra += k.lodgeQuality;
@@ -921,7 +964,7 @@ export class Simulation {
     const bedsBy = { tent: 0, cottage: 0, lodge: 0 };
     if (w.buildings) {
       for (const b of w.buildings.values()) {
-        if (!b || b.state === 'construction' || b.state === 'building' || b.state === 'burnt') continue;
+        if (!inService(b)) continue;
         const k = this.building(b.type);
         if (k.tier && bedsBy[k.tier] !== undefined) bedsBy[k.tier] += k.beds || 0;
       }
@@ -931,28 +974,44 @@ export class Simulation {
     const out = {};
     const base = this.todayArrivals * CONST.lodgeShare * (0.5 + 0.5 * this.satisfaction);
     let spill = 0;
+    const care = this._lodgeCare();
     for (const t of TIER_ORDER) { // tent → cottage → lodge (ascending price)
       const T = LODGING_TIERS[t];
       const beds = bedsBy[t];
       if (!(beds > 0)) {
-        out[t] = { beds: 0, occupied: 0, want: 0, rate: this.roomRates[t], occupancy: 0, revenue: 0 };
+        out[t] = { beds: 0, open: 0, occupied: 0, want: 0, rate: this.roomRates[t], occupancy: 0, revenue: 0 };
         spill *= 0.5; // no beds to sell here: only half the overflow carries past the gap
         continue;
       }
       const rate = this.roomRates[t] || T.refRate;
       const want = base * (T.share / shareSum) * T.quality * Math.pow(T.refRate / rate, T.eps) + spill;
-      const occupied = Math.min(beds, Math.round(want));
+      const open = Math.round(beds * care.open); // beds somebody makes up
+      const occupied = Math.min(open, Math.round(want));
       spill = Math.max(0, want - occupied) * 0.5;
-      out[t] = { beds, occupied, want: +want.toFixed(2), rate, occupancy: +(occupied / beds).toFixed(3), revenue: +(occupied * rate * (0.8 + 0.4 * T.quality)).toFixed(2) };
+      out[t] = { beds, open, occupied, want: +want.toFixed(2), rate, occupancy: +(occupied / beds).toFixed(3), revenue: +(occupied * rate * (0.8 + 0.4 * T.quality) * care.spend).toFixed(2) };
     }
     return out;
+  }
+
+  /** What the lodge staff make of the beds (CARE): { open: share of beds that can be let, spend: guests' spending × }. */
+  _lodgeCare() {
+    const { beds } = this._lodge();
+    if (!(beds > 0)) return { open: 1, spend: 1 };
+    const cov = clamp01(this.staff.lodge.n / Math.max(1, Math.ceil(beds / STAFF.lodge.covers)));
+    return { open: clamp01(cov / CARE.lodgeAt), spend: 1 + CARE.service * clamp01((cov - CARE.lodgeAt) / (1 - CARE.lodgeAt)) };
+  }
+
+  /** Wear of roads and buildings against the opening park's: −1 falling apart … 0 as opened … +1 in top shape. */
+  _shape() {
+    const at = CARE.maintenanceAt, c = this.condition;
+    return c < CARE.wornAt ? c / CARE.wornAt - 1 : c > at ? (c - at) / (1 - at) : 0;
   }
 
   _buildingCounts() {
     const out = { hides: 0, shops: 0, vet: 0, rangerStations: 0, morale: 0, efficiency: 0, closeness: 0, toilets: 0, parking: 0, total: 0 };
     const w = this.world;
     if (w.buildings) for (const b of w.buildings.values()) {
-      if (!b || b.state === 'construction' || b.state === 'building' || b.state === 'burnt') continue;
+      if (!inService(b)) continue;
       const k = this.building(b.type);
       out.total++;
       if (k.closeness) { out.hides++; out.closeness += k.closeness; }
@@ -1002,7 +1061,9 @@ export class Simulation {
     for (const s in bySpecies) {
       const sp = this.species(s);
       let p = 1 - Math.exp(-bySpecies[s] * sp.visibility * (1 - 0.5 * sp.nocturnal) * CONST.sightingK);
-      if (realTotal > 0 && real.has(s)) p = 0.5 * p + 0.5 * clamp01(real.get(s) * CONST.groupSize / Math.max(CONST.groupSize, arrivals));
+      // an animal a truck stopped for can only help: averaged in, a handful of sightings among hundreds of visitors
+      // pulled the expectation down, and trucks on the road cost the park 6 % of its income
+      if (realTotal > 0 && real.has(s)) p = Math.max(p, 0.5 * p + 0.5 * clamp01(real.get(s) * CONST.groupSize / Math.max(CONST.groupSize, arrivals)));
       P.set(s, p);
     }
     this.expectedSightings = P;
@@ -1015,10 +1076,11 @@ export class Simulation {
     }
     // road condition (maintenance efficiency) → comfort
     const condition = 0.6 + 0.4 * this.efficiency;
-    this.roadComfort = roads.km > 0 ? roads.comfort * condition : 0.15;
+    const shape = this._shape();
+    this.roadComfort = roads.km > 0 ? roads.comfort * condition * (1 + CARE.roadWear * Math.min(0, shape)) : 0.15;
     const guideCov = this.staffCoverage.guide ?? 0;
     const closeness = clamp01(bld.closeness + 0.5 * this._avgRoadCoverage() + 0.2 * guideCov);
-    const lodgeScore = lodge.beds > 0 ? clamp01(0.4 + 0.6 * lodge.quality) : 0.35;
+    const lodgeScore = lodge.beds > 0 ? lerp(0.35, clamp01(0.4 + 0.6 * lodge.quality), this._lodgeCare().open) : 0.35;
     const price = this.dayPlan.price;
     const fairPrice = 12 + 40 * this.attraction;
     const fairness = clamp01(1 - (price - fairPrice) / fairPrice); // gouging above the fair price is punished linearly
@@ -1029,6 +1091,7 @@ export class Simulation {
       variety: clamp01(variety / 7), rarity: clamp01(rarity / 2.5), closeness, roadComfort: clamp01(this.roadComfort), lodge: lodgeScore, fairness, crowding: 1 - crowd,
     };
     let S = 0.25 * breakdown.variety + 0.15 * breakdown.rarity + 0.15 * breakdown.closeness + 0.10 * breakdown.roadComfort + 0.10 * breakdown.lodge + 0.15 * breakdown.fairness + 0.10 * breakdown.crowding;
+    S += shape * (shape < 0 ? CARE.annoys : CARE.pleases);
     S += CONST.toiletComfort * Math.min(2, bld.toilets);
     S += this._eventStrength('badpress') * -0.1;
     S = clamp01(S + this.rng.gaussian(0, 0.02));
@@ -1091,6 +1154,7 @@ export class Simulation {
       const ratio = prey / (predators * CONST.preyPerPredatorHalf);
       const killRate = CONST.predationRate * (ratio * ratio) / (1 + ratio * ratio);
       const kills = predators > 0 && prey > 0 ? poisson(this.rng, Math.min(prey, predators * killRate)) : 0;
+      let seen = this.hunted.get(hid) || 0; // kills the player already saw: they pay for today's, the rest for later days'
       let killsLeft = kills;
       const info = { id: hid, name: h?.name || String(hid), species: {} };
       const order = SPECIES_ORDER.filter((k) => m.has(k)).concat([...m.keys()].filter((k) => !SPECIES[k]).sort());
@@ -1143,7 +1207,8 @@ export class Simulation {
         // predation share for prey
         if (killsLeft > 0 && sp.diet !== 'predator' && prey > 0 && (untabled || inDiet.has(s))) {
           const share = Math.min(killsLeft, Math.round(kills * r.n / prey));
-          d = Math.min(r.n, d + share); killsLeft -= share; predation += share;
+          const paid = Math.min(share, seen);
+          d = Math.min(r.n, d + share - paid); killsLeft -= share; seen -= paid; predation += share - paid;
         }
         // migration: 3 consecutive days under the threshold → a share leaves each day
         let l = 0;
@@ -1164,6 +1229,7 @@ export class Simulation {
           need: (DIET[s] ? DIET[s].needKg : FOOD[s]?.need) != null ? +(r.n * (DIET[s] ? DIET[s].needKg : FOOD[s].need)).toFixed(2) : null,
           born: b, died: d, left: l, unhappyDays: r.unhappyDays };
       }
+      if (seen) this.hunted.set(hid, seen); else this.hunted.delete(hid);
       habitats[hid] = info;
     }
     this.totals.born += born; this.totals.died += died; this.totals.left += left; this.totals.predation += predation;
@@ -1196,7 +1262,7 @@ export class Simulation {
     return {
       ranger: Math.max(1, Math.ceil(areaHa / STAFF.ranger.covers)),
       keeper: Math.max(animals > 0 ? 1 : 0, Math.ceil(animals / STAFF.keeper.covers)),
-      guide: Math.max(1, Math.ceil(Math.max(arrivals, this.dayPlan.arrivals) / STAFF.guide.covers)),
+      guide: Math.max(1, Math.ceil(Math.max(arrivals, this.gateOpen ? this.dayPlan.arrivals : 0) / STAFF.guide.covers)),
       maintenance: Math.max(1, Math.ceil((bld.total + roads.km) / STAFF.maintenance.covers)),
       lodge: lodge.beds > 0 ? Math.max(1, Math.ceil(lodge.beds / STAFF.lodge.covers)) : 0,
     };
@@ -1214,6 +1280,7 @@ export class Simulation {
     }
     this.staffCoverage = cov;
     this.staffNeeds = needs;
+    this.condition = lerp(this.condition, cov.maintenance, CARE.rate);
     const wageFactor = wageN ? clamp(wageSum / wageN, 0, 1.4) : 1;
     const coverage = covN ? covSum / covN : 1;
     const bld = this._buildingCounts();
@@ -1319,6 +1386,18 @@ export class Simulation {
     }
   }
 
+  /** May a hunt in view end in a kill? Lions in the scene hunt far more often than the calibrated rate (0.02 a day against
+   * 0.4), so a kill has to be paid for by the day's own hunting before the next one succeeds. */
+  mayCatch(hid) { return !this.hunted.get(hid); }
+
+  /** The animals module's lions caught one: it is off the books at once, as prey rather than as a runaway. */
+  noteHunted(species, hid) {
+    const r = this._rec(hid, species, false);
+    if (!r || r.n <= 0) return;
+    r.n--; r.died++; this.totals.predation++;
+    this.hunted.set(hid, (this.hunted.get(hid) || 0) + 1);
+  }
+
   _killAnimals(species, n) {
     const hids = [...this.pop.keys()].sort();
     let left = n;
@@ -1348,9 +1427,10 @@ export class Simulation {
       lodge: lodgeRevenue,
       shop: vis.arrivals * CONST.shopSpend * Math.min(1.5, 0.25 + bld.shops) * (0.5 + S),
     };
-    const upkeepMult = 1 + (1 - this.efficiency) * 0.6;
+    const shape = this._shape(); // small repairs in time are cheaper than big ones late
+    const upkeepMult = (1 + (1 - this.efficiency) * 0.6) * (1 - shape * (shape < 0 ? CARE.wastes : CARE.saves));
     let buildings = 0;
-    if (w.buildings) for (const b of w.buildings.values()) if (b) buildings += this.building(b.type).upkeep;
+    if (w.buildings) for (const b of w.buildings.values()) if (b && b.state !== 'burnt') buildings += this.building(b.type).upkeep; // a ruin has nothing to keep up
     let roadsCost = 0;
     for (const k in roads.byKind) roadsCost += roads.byKind[k] * ROADS[k].upkeepPerKm;
     let staff = 0;
@@ -1433,7 +1513,7 @@ export class Simulation {
    * empty park (attraction 0 → ~25 arrivals instead of ~250); call replan() once after building to
    * plan day 1 from the real population. Safe before the day's first tick; mid-day it zeroes today's
    * arrivals ledger. Returns the planned arrivals. */
-  replan() { this._planDay(); return Math.round(this.dayPlan.arrivals); }
+  replan() { this._planDay(); if (!this.checkGate()) return 0; return Math.round(this.dayPlan.arrivals); }
 
   /** Debug/demo: force an event now through the same code paths the daily roll uses (fidelity harness,
    * ui debug). type: 'drought' | 'disease' | 'poachers'. opts: {species, n, strength, duration}.
@@ -1550,14 +1630,18 @@ export class Simulation {
     return { ok: res.cells > 0, ...res, cost };
   }
 
-  /** Water drop (Wave P2): wet a disc for ~6-7 days so it cannot ignite or carry fire.
-   * Charges CONST.waterCost per ha via spend(…, 'water'). → {ok, cells, ha, cost}. */
+  /** Water drop (Wave P2): wet a disc for ~6-7 days so it cannot ignite or carry fire, and put out
+   * whatever burns in it. Charges CONST.waterCost per ha via spend(…, 'water'). → {ok, cells, ha, out, cost}. */
   waterDrop(x, z, radius = 32) {
     const res = this.veg.wetRing(x, z, radius);
     const cost = +(res.ha * CONST.waterCost).toFixed(2);
     if (res.cells) this.spend(cost, 'water');
+    if (res.out) this._emit('fire:changed', { version: this.veg.fireVersion, stats: this.veg.fireStats() }); // the flames go now, not at day end
     return { ok: res.cells > 0, ...res, cost };
   }
+
+  /** The day's fire for the report: cells burning tonight and hectares still burnt. */
+  _fireToday() { const f = this.veg.fireStats(); return { burning: f.burning, burntHa: f.burntHa }; }
 
   /** Live fire counters: { burning, burntHa, wetCells, fires, version }. */
   fireStats() { return this.veg.fireStats(); }
@@ -1583,7 +1667,11 @@ export class Simulation {
   listMissions() { return this.mission.list(); }
 
   /** Start a mission by id (resets mission state, not the park) → { ok, error? }. */
-  startMission(id) { return this.mission.start(id, this.clock.day); }
+  startMission(id) {
+    const wasWet = this._season() === 'wet', r = this.mission.start(id, this.clock.day);
+    if (r.ok && wasWet && this._season() === 'dry') this._notify('info', 'The rains stay away until the fire season is over');
+    return r;
+  }
 
   /** Abandon the active mission (back to no mission; no completed event). */
   abandonMission() { this.mission.abandon(); }
@@ -1726,7 +1814,7 @@ export class Simulation {
     const staff = {};
     for (const r of STAFF_ORDER) staff[r] = { label: STAFF[r].label, covers: STAFF[r].covers, per: STAFF[r].per, n: this.staff[r].n, wage: this.staff[r].wage, refWage: STAFF[r].wage, need: need[r] };
     return {
-      staff, morale: this.morale, bankrupt: this.bankrupt,
+      staff, morale: this.morale, condition: this.condition, gateOpen: this.gateOpen, bankrupt: this.bankrupt,
       ticketPrice: eco.ticketPrice ?? CONST.refPrice, fairPrice: Math.round(12 + 40 * this.attraction),
       loans: eco.loans || 0, maxLoan: MAX_LOAN, interestPerDay: (eco.loans || 0) * CONST.loanInterestDaily, cash: eco.cash || 0,
     };
@@ -1745,7 +1833,7 @@ export class Simulation {
     return {
       day: this.clock.day, hour: this.clock.hour, seed: this.seed,
       cash: eco.cash, loans: eco.loans || 0, ticketPrice: eco.ticketPrice, bankrupt: this.bankrupt,
-      visitorsToday: this.todayArrivals, inPark: Math.round(this.inPark), plannedArrivals: Math.round(this.dayPlan.arrivals),
+      visitorsToday: this.todayArrivals, inPark: Math.round(this.inPark), plannedArrivals: this.gateOpen ? Math.round(this.dayPlan.arrivals) : 0,
       satisfaction: this.satisfaction, reputation: this.reputation, attraction: this.attraction,
       population: this.population(), happiness: this.happinessBySpecies(),
       staff: Object.fromEntries(STAFF_ORDER.map((r) => [r, { ...this.staff[r] }])), staffNeeds: this.staffNeeds || null, staffCoverage: this.staffCoverage,

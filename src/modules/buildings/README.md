@@ -52,7 +52,7 @@ and decoded in the shader.
 
 ```js
 catalogue()                              // → [{ key, name, category, desc, w, d, height, cost,
-                                         //     upkeep, staff, capacity, appeal, beds, houses, jobs,
+                                         //     upkeep, staff, capacity, appeal, beds, houses, jobs, tier, effect, buildable,
                                          //     rules:{ roadAccess, maxSlope, allowWater, zone, flatten } }]
 getType(type)                            // → one catalogue row, or null
 types()                                  // → ['gate','lodge','tent',…]
@@ -62,7 +62,7 @@ canPlace(type, x, z, rot = 0, opts = {}) // → { ok:boolean, reasons:string[] }
                                          //   'too-steep' | 'occupied' | 'no-road-access' | 'wrong-zone'
                                          //   opts: { ignoreOccupancy, ignoreRoads }
 place(type, x, z, rot = 0, opts = {})    // → id | null. opts: { force, flatten, ignoreRoads,
-                                         //   ignoreOccupancy }. Flattens the terrain under the
+                                         //   ignoreOccupancy, id, y }. Flattens the terrain under the
                                          //   footprint via terrain.flatten() when that module is up.
 remove(id)                               // → boolean
 clear()                                  // remove every building
@@ -73,7 +73,7 @@ count(type?)                             // → number
 findNearest(type, x, z)                  // → record & { distance } | null  (type null = any type)
 
 preview(type, x, z, rot = 0, valid = true) // ghost mesh for the build tool; preview(null) hides it
-setState(id, { staff, visitors, state })   // → boolean
+setState(id, { staff, visitors, state })   // → boolean. state 'burnt' chars the building, any other restores it
 
 heightOf(type)                           // → metres from the ground to the top of the silhouette
 setParkName(name) / getParkName()        // the carved gate sign; setting it rebuilds the texture
@@ -110,7 +110,8 @@ the same object stored in `world.buildings`.
 
 17 types: `gate` `lodge` `tent` `cottage` (Wave P4) `restaurant` `shop` `ranger` `clinic` `workshop` `hide` `tower`
 `pump` `feeder` `house` `toilets` `parking` `fencegate`. Footprint, cost, upkeep, staff, capacity,
-visitor appeal and placement rules per type are in `catalogue.js`.
+visitor appeal and placement rules per type are in `catalogue.js`. `fencegate` is `buildable: false` (kept out of the build
+menu): zoning opens fences where roads cross.
 
 ### Guest cottage (Wave P4, 2026-09-29)
 
@@ -192,6 +193,48 @@ procedural. Packed by `tools/pack-textures.mjs`.
 
 ## Known gaps
 
+* **Terrace sits low in the terrain** (slab top 0.12 m, grass pokes through near the pool), **close-range
+  surfaces read as programmer art** (grid paving, flat white plaster, smooth grey posts) and **thatch
+  reads as uniform stacked slats** — all critic r4. The 2026-12-23 scans replaced the thatch, timber, pole, stone, plaster
+  and iron surfaces; the look was not re-scored, and the slab height is unchanged (`lodge.js` `TY = 0.12`).
+
+* **`findSite()` cannot always give every building perfectly flat ground.** The showcase's dense
+  `canPlace()` slope check (9 points across each footprint, pre-flatten) occasionally still rejects
+  one or two of the ~25 placed buildings even inside a good site, because real savannah terrain
+  varies locally more than a single average-slope score captures. `put()` nudges the building toward
+  the site centre and then spirals around its own spot before giving up; in the current seed this
+  still forces exactly 2 of 25 placements (both `too-steep`, never `water`) — visually they read as
+  slightly less levelled than their neighbours since `terrain.flatten()` still runs, but nothing
+  floats or clips into the ground.
+* **No LOD.** Every building instance renders at full detail regardless of camera distance.
+  ARCHITECTURE.md §7 requires LOD beyond 300 m; at the showcase's scale this has not yet mattered
+  (buildings cluster within ~250 m of the camera in every preset) but a full park with buildings
+  scattered across the 1024 m map would want one.
+* **Windpump rotor has no wind-driven speed variation beyond a single scalar** — `update()` scales
+  spin speed by `world.weather.wind.speed / 3` clamped to `[0, 2]`, so gusts read as a smooth speed
+  change, not individual gust impulses.
+* **Zone rule is defined but not enforced.** Every catalogue entry sets `rules.zone: null`, so
+  `canPlace()`'s zone check never actually triggers: a lodge may stand inside a habitat. `canPlace()` already reads
+  `world.grid.zone` (painted by `zoning`) and will enforce it the moment a catalogue entry's `rules.zone` is set to a real
+  zone id.
+* **Fence gate, feeder, toilets and parking are not shown in any preset close-up** — only from the
+  `overview` distance. They were modelled and are placed in the showcase (visible, small, in the
+  overview frame) but did not get a dedicated detail shot; time went to the priority three (lodge,
+  gate, hide) plus the showcase-wide site-finding fix instead.
+* **The park sign texture is a single fixed size (1024×256) canvas** re-drawn whenever
+  `setParkName()` is called; very long park names shrink to fit down to a 20px floor rather than
+  wrapping to a second line.
+* **No interior geometry.** Doors and windows are openings with glass/timber trim, not navigable
+  interiors — there is nothing to see through a window but the glow material's flat colour (day) or
+  emissive tint (night). Consistent with every other built module at this stage of the project.
+* **This module's showcase depends on terrain's savannah generator for its river/pan/kopje layout**
+  (via `terrain.getFeatures()`); if terrain changes that layout's scale or feature counts materially,
+  `findSite()`'s scan resolution (40 m grid step, 9-point per-candidate check) may need retuning —
+  it is a general-purpose search, not hardcoded to specific coordinates, but has only been validated
+  against the current savannah generator's output.
+
+## Closed gaps (history)
+
 * **Stray rail geometry — fixed 2026-09-25 (critic r4 major).** Root cause was not mis-ordered call-site
   endpoints (the suspicion in the last pass): `Buf.beam()` in `kit.js` computed all six of its face quads
   through a closure that read the shared, module-scoped scratch vector `_a` (the beam's own start point)
@@ -217,52 +260,3 @@ procedural. Packed by `tools/pack-textures.mjs`.
   endpoint, though it would not by itself have caught this bug (the corruption came from the shared
   scratch vector, not from a bad call-site argument, and the drifted length for most calls stayed under
   the diagonal). No warnings fired across any of the 16 catalogue types after the fix.
-* **Terrace sits low in the terrain** (slab top 0.12 m, grass pokes through near the pool), **close-range
-  surfaces read as programmer art** (grid paving, flat white plaster, smooth grey posts) and **thatch
-  reads as uniform stacked slats** — all critic r4; improved by the 2026-12-23 scans, not re-scored.
-
-* **`findSite()` cannot always give every building perfectly flat ground.** The showcase's dense
-  `canPlace()` slope check (9 points across each footprint, pre-flatten) occasionally still rejects
-  one or two of the ~25 placed buildings even inside a good site, because real savannah terrain
-  varies locally more than a single average-slope score captures. `put()` nudges the building toward
-  the site centre and then spirals around its own spot before giving up; in the current seed this
-  still forces exactly 2 of 25 placements (both `too-steep`, never `water`) — visually they read as
-  slightly less levelled than their neighbours since `terrain.flatten()` still runs, but nothing
-  floats or clips into the ground.
-* **No LOD.** Every building instance renders at full detail regardless of camera distance.
-  ARCHITECTURE.md §7 requires LOD beyond 300 m; at the showcase's scale this has not yet mattered
-  (buildings cluster within ~250 m of the camera in every preset) but a full park with buildings
-  scattered across the 1024 m map would want one.
-* **`preview()` ghost mesh has no rotation/placement snapping** beyond whatever the caller passes as
-  `rot` — the build tool (not yet built, per the wave plan) will need to add its own angle-snap UX.
-  `preview()` itself works: pass a type/x/z/rot/valid and it recolours green/red.
-  `preview()` also draws only the `opaque` bucket geometry (a merged silhouette), not glow/shiny/sign,
-  so a ghost lodge shows no window glass — acceptable for a placement ghost, listed for honesty.
-* **Windpump rotor has no wind-driven speed variation beyond a single scalar** — `update()` scales
-  spin speed by `world.weather.wind.speed / 3` clamped to `[0, 2]`, so gusts read as a smooth speed
-  change, not individual gust impulses.
-  Fixed in this pass: the rotor blades/hub were originally authored at local-origin coordinates while
-  the spinner pivot was the mast-top world position, so the whole assembly briefly orbited around a
-  point far from the mast instead of spinning in place — the blade and hub geometry is now offset to
-  the pivot's coordinates before the spinner transform is applied (see the comment in `buildPump()`
-  in `builders.js`).
-* **Zone rule is defined but not enforced.** Every catalogue entry sets `rules.zone: null`, so
-  `canPlace()`'s zone check never actually triggers; `zoning` (a parallel-wave module) is not yet
-  built to paint `world.grid.zone`, so there is nothing meaningful to check against yet.
-  `canPlace()` already reads `world.grid.zone` correctly and will start enforcing this the moment
-  a catalogue entry's `rules.zone` is set to a real zone id.
-* **Fence gate, feeder, toilets and parking are not shown in any preset close-up** — only from the
-  `overview` distance. They were modelled and are placed in the showcase (visible, small, in the
-  overview frame) but did not get a dedicated detail shot; time went to the priority three (lodge,
-  gate, hide) plus the showcase-wide site-finding fix instead.
-* **The park sign texture is a single fixed size (1024×256) canvas** re-drawn whenever
-  `setParkName()` is called; very long park names shrink to fit down to a 20px floor rather than
-  wrapping to a second line.
-* **No interior geometry.** Doors and windows are openings with glass/timber trim, not navigable
-  interiors — there is nothing to see through a window but the glow material's flat colour (day) or
-  emissive tint (night). Consistent with every other built module at this stage of the project.
-* **This module's showcase depends on terrain's savannah generator for its river/pan/kopje layout**
-  (via `terrain.getFeatures()`); if terrain changes that layout's scale or feature counts materially,
-  `findSite()`'s scan resolution (40 m grid step, 9-point per-candidate check) may need retuning —
-  it is a general-purpose search, not hardcoded to specific coordinates, but has only been validated
-  against the current savannah generator's output.

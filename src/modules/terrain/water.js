@@ -9,19 +9,27 @@ import { hourToSunElevation } from '../../core/Units.js';
 /** bodies: [{ level, contains(ix, iz) → bool }] evaluated in order; first match wins. */
 export function buildWaterGeometry(world, bodies, margin = 0.7) {
   const T = world.terrain, res = T.res, cell = T.cell, half = world.half, H = T.heights;
-  const verts = [];
+  let pos = new Float32Array(1 << 18), n = 0;      // grown as needed: a number[] of this size costs more than the search
+  // most of the map is high ground: one height test drops those cells before asking which body they belong to
+  let top = -Infinity; for (const b of bodies) if (b.level > top) top = b.level;
+  top += margin;
   for (let iz = 0; iz < res - 1; iz++) for (let ix = 0; ix < res - 1; ix++) {
+    const i = iz * res + ix;
+    const mn = Math.min(H[i], H[i + 1], H[i + res], H[i + res + 1]);
+    if (mn >= top) continue;
     let level = null;
     for (const b of bodies) if (b.contains(ix, iz)) { level = b.level; break; }
     if (level === null) continue;
-    const i = iz * res + ix;
-    const mn = Math.min(H[i], H[i + 1], H[i + res], H[i + res + 1]);
     if (mn >= level + margin) continue;
     const x0 = ix * cell - half, z0 = iz * cell - half, x1 = x0 + cell, z1 = z0 + cell;
-    verts.push(x0, level, z0, x0, level, z1, x1, level, z0, x1, level, z0, x0, level, z1, x1, level, z1);
+    if (n + 18 > pos.length) { const more = new Float32Array(pos.length * 2); more.set(pos); pos = more; }
+    pos[n] = x0; pos[n + 1] = level; pos[n + 2] = z0; pos[n + 3] = x0; pos[n + 4] = level; pos[n + 5] = z1;
+    pos[n + 6] = x1; pos[n + 7] = level; pos[n + 8] = z0; pos[n + 9] = x1; pos[n + 10] = level; pos[n + 11] = z0;
+    pos[n + 12] = x0; pos[n + 13] = level; pos[n + 14] = z1; pos[n + 15] = x1; pos[n + 16] = level; pos[n + 17] = z1;
+    n += 18;
   }
   const geo = new THREE.BufferGeometry();
-  const pos = new Float32Array(verts);
+  pos = pos.slice(0, n);
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const nrm = new Float32Array(pos.length);
   for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;

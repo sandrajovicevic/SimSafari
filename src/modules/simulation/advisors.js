@@ -13,6 +13,10 @@
 // Personas (ours): ecologist (animals, vegetation, fire), treasurer (cash, rates, occupancy),
 // community liaison (staff balance, trust, poaching).
 
+import { DIET } from './tables.js';
+
+/** Occupancy of the beds that have staff: a closed bed is no pricing problem (beds-closed speaks for it). */
+const idleShare = (l) => (l.open === undefined || l.open === l.beds ? l.occupancy ?? 0 : l.open > 0 ? l.occupied / l.open : 1);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
@@ -30,36 +34,48 @@ const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
  */
 const RULES = [
   // ---- ecologist: animals, vegetation, fire
-  { advisor: 'ecologist', key: 'herd-unhappy', level: 'warn', start: 0.45, clear: 0.55,
+  { advisor: 'ecologist', key: 'herd-unhappy', level: 'warn', start: 0.45, clear: 0.55, dir: 'below',
     metric: (r) => { const h = r.happiness || {}; let worst = 1; for (const k in h) worst = Math.min(worst, h[k]); return Object.keys(h).length ? worst : null; },
     text: (r) => { const h = r.happiness || {}; let w = '?'; for (const k in h) if (h[k] < (h[w] ?? 9)) w = k; return `The ${w.replace('_', ' ')}s are miserable — their habitat is missing something they need.`; } },
   { advisor: 'ecologist', key: 'animals-dying', level: 'critical', start: 3, clear: 1,
-    metric: (r) => r.died ?? null,
+    // deaths beyond births: a park of 900 loses three animals of old age on many ordinary days
+    metric: (r) => (r.died == null ? null : r.died - (r.born ?? 0)),
     text: () => 'Animals are dying faster than the herd can replace them. Check water, food and crowding today.' },
   { advisor: 'ecologist', key: 'overgrazed', level: 'warn', start: 1.0, clear: 0.85,
     // report.habitats[*].species[*] carries food (supply) and need (n × per-animal need); it used to read
-    // a `perAnimal` field only habitatFood() has, so the rule could never fire
-    metric: (r) => { const hs = r.habitats || {}; let worst = 0; for (const h of Object.values(hs)) for (const s of Object.values(h.species || {})) { if (s.food > 0 && s.need > 0) worst = Math.max(worst, s.need / s.food); } return worst > 0 ? worst : null; },
+    // a `perAnimal` field only habitatFood() has, so the rule could never fire. Grazers only: a hungry
+    // pride (need above its prey) is not overgrazing
+    metric: (r) => { const hs = r.habitats || {}; let worst = 0; for (const h of Object.values(hs)) for (const [k, s] of Object.entries(h.species || {})) { if (!DIET[k] && s.food > 0 && s.need > 0) worst = Math.max(worst, s.need / s.food); } return worst > 0 ? worst : null; },
     text: () => 'A habitat is being grazed faster than it regrows — the herds will feel it within weeks.' },
   { advisor: 'ecologist', key: 'fire-burning', level: 'critical', start: 1, clear: 1,
-    metric: (r) => ((r.events || []).some((e) => e.type === 'fire') ? 1 : null),
+    // as long as anything burns: judged by the day's events alone it went silent the day after the ignition
+    metric: (r) => (r.fire?.burning > 0 || (r.events || []).some((e) => e.type === 'fire') ? 1 : null),
     text: () => 'Fire on the range! Cut breaks ahead of the front and wet what matters.' },
   { advisor: 'ecologist', key: 'biodiversity-low', level: 'warn', start: 60, clear: 70, dir: 'below',
     metric: (r) => r.biodiversity?.index ?? null,
     text: () => 'The range is slipping toward a monoculture — species balance and plants matter as much as head-count.' },
+  // ---- community liaison again: what too few hands do to the place
+  { advisor: 'liaison', key: 'run-down', level: 'warn', start: 0.17, clear: 0.2, dir: 'below',
+    metric: (r) => r.condition ?? null,
+    text: () => 'Roads and buildings are falling apart: repairs cost more and visitors notice. We need more maintenance staff.' },
+  { advisor: 'liaison', key: 'beds-closed', level: 'warn', start: 1, clear: 1,
+    metric: (r) => { const L = r.lodging || {}; let shut = 0; for (const t in L) shut += L[t].beds - (L[t].open ?? L[t].beds); return shut; },
+    text: (r, v) => `${v} beds stay closed: there is nobody to look after the guests. Hire lodge staff.` },
   // ---- treasurer: cash, rates, occupancy
   { advisor: 'treasurer', key: 'losing-money', level: 'warn', start: -1, clear: 1000, dir: 'below', smooth: 7,
     metric: (r) => r.net ?? null,
-    text: (r, v) => `The books are under water (−$${Math.abs(Math.round(v)).toLocaleString('en-US')} a day this past week). Ticket price, staffing or the feed bill.` },
+    // inside the hysteresis band the week's mean is a small profit, which used to be shown as a loss
+    text: (r, v) => (v < 0 ? `The books are under water (−$${Math.abs(Math.round(v)).toLocaleString('en-US')} a day this past week). Ticket price, staffing or the feed bill.`
+      : `The books barely balance (+$${Math.round(v).toLocaleString('en-US')} a day this past week). One bad week and we are losing money again.`) },
   { advisor: 'treasurer', key: 'near-bankrupt', level: 'critical', start: -20000, clear: -5000, dir: 'below',
     metric: (r) => r.cash ?? null,
     text: () => 'The bank is at the door. Cut costs or raise the gate before foreclosure.' },
   { advisor: 'treasurer', key: 'rooms-idle', level: 'warn', start: 0.5, clear: 0.6, dir: 'below', smooth: 7,
-    metric: (r) => { const L = r.lodging || {}; let worst = null; for (const t in L) if ((L[t].beds ?? 0) > 6) worst = Math.min(worst ?? 1, L[t].occupancy ?? 0); return worst; },
-    text: (r) => { const L = r.lodging || {}; const idle = Object.keys(L).filter((t) => (L[t].beds ?? 0) > 6 && (L[t].occupancy ?? 0) < 0.6); return `Half the ${idle.join(' and ')} beds sit empty — the room rate is above what travellers will pay.`; } },
+    metric: (r) => { const L = r.lodging || {}; let worst = null; for (const t in L) if ((L[t].beds ?? 0) > 6) worst = Math.min(worst ?? 1, idleShare(L[t])); return worst; },
+    text: (r) => { const L = r.lodging || {}; const idle = Object.keys(L).filter((t) => (L[t].beds ?? 0) > 6 && idleShare(L[t]) < 0.6); return `Half the ${idle.length ? idle.join(' and ') + ' ' : ''}beds sit empty — the room rate is above what travellers will pay.`; } },
   { advisor: 'treasurer', key: 'rooms-turning-away', level: 'info', start: 5, clear: 2, smooth: 7,
     metric: (r) => { const L = r.lodging || {}; let lost = 0, any = false; for (const t in L) { any = true; lost += Math.max(0, (L[t].want ?? 0) - (L[t].occupied ?? 0)); } return any ? lost : null; },
-    text: (r) => { const L = r.lodging || {}; let lost = 0; for (const t in L) lost += Math.max(0, (L[t].want ?? 0) - (L[t].occupied ?? 0)); return `We turned away about ${Math.round(lost)} would-be guests last night — beds, not price, are the constraint.`; } },
+    text: (r, v) => `We turned away about ${Math.round(v)} would-be guests a night this past week — beds, not price, are the constraint.` },
   // ---- community liaison: staff balance, trust, poaching
   { advisor: 'liaison', key: 'layoff-memory', level: 'warn', start: 0.5, clear: 0.58, dir: 'below',
     metric: (r) => r.villageTrust ?? null,
@@ -69,7 +85,7 @@ const RULES = [
     text: () => 'Poachers are circling. Rangers, wages and the village\'s goodwill are the only things they respect.' },
   { advisor: 'liaison', key: 'understaffed', level: 'warn', start: 0.7, clear: 0.8, dir: 'below',
     metric: (r) => { const c = r.staffCoverage || {}; let worst = null; for (const k in c) worst = Math.min(worst ?? 1, c[k]); return worst; },
-    text: (r) => { const c = r.staffCoverage || {}; const gaps = Object.keys(c).filter((k) => c[k] < 0.8); const last = gaps.pop(); return `Not enough ${gaps.length ? gaps.join(', ') + ' and ' : ''}${last} staff to cover the park — care, guiding and morale all suffer.`; } },
+    text: (r) => { const c = r.staffCoverage || {}; const gaps = Object.keys(c).filter((k) => c[k] <= 0.8); const last = gaps.pop(); return `Not enough ${gaps.length ? gaps.join(', ') + ' and ' : ''}${last} staff to cover the park — care, guiding and morale all suffer.`; } },
   { advisor: 'liaison', key: 'morale-low', level: 'warn', start: 0.4, clear: 0.5, dir: 'below',
     metric: (r) => r.morale ?? null,
     text: () => 'Crew morale is low — wages, workload or the village. Unhappy staff cost you everywhere.' },

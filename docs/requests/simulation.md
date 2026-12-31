@@ -4,6 +4,8 @@ Builder: simulation. None of these block the module; they are seams found while 
 
 ## 1. Screenshot tool: capture the DOM for headless / UI modules (medium)
 
+**Status 2026-12-30:** applied in another form, `--dom` in `tools/screenshot.mjs`.
+
 **What.** `tools/screenshot.mjs` writes the PNG from `renderer.domElement.toDataURL()` (`__SIM__.capture(true)`), so
 anything a module puts in `#ui-root` is invisible in the shot. The spec for `simulation` asks for a DOM panel in
 `#ui-root`; the module therefore also renders the same dashboard canvas as a `CanvasTexture` on a camera-facing quad so

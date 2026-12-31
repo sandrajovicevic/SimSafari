@@ -15,6 +15,8 @@ where a shadow map's bias can leave a gap. Still one extra draw call for the who
 
 ## 1b. (new, not core — `core` fallback lighting) Night preset is now unlit-black
 
+**Status 2026-12-30:** superseded. `environment` now has a night exposure ceiling of 12 and a night ambient floor (`environment/index.js:34-45, 384`), and core's fallback adds a hemisphere light (`core/App.js:143`). The preset was not looked at again.
+
 Lowering the exposure ceiling (see §3 below) was correct for day/dusk but exposed a second bug: at
 `tod 21.5` in a module-only showcase (no `environment` loaded, so only core's fallback sun+hemisphere
 light the scene), the fallback sun's intensity is ~0.006 and **no `HemisphereLight` was found in the
@@ -41,6 +43,8 @@ instead of a texture. Raised only so other modules do not lose time to it. No co
 until someone reproduces it on a real GPU.
 
 ## 3. PARTIALLY RESOLVED — tone-mapping exposure ceiling lowered from 60 to 4
+
+**Status 2026-12-30:** `environment` now uses 4 by day and 12 at night (`environment/index.js:384`). The table below is historical.
 
 Was 1.2–1.6 for most times of day but 5.46 at `tod 17.5` and 60 at `tod 21.5` (see the original table
 below), which overexposed `predators`/`night` several-fold — confirmed at the time by reading back the

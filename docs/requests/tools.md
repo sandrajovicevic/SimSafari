@@ -2,6 +2,8 @@
 
 ## 1. (core, `World.js`/`simulation`) No public "spend"/"credit" API for `world.economy.cash`
 
+**Status 2026-12-30:** applied. `simulation.spend(amount, reason)` exists and `tools/common.js` `spend()` uses it; the direct write is only a fallback.
+
 `world.economy` is owner-written by `simulation` (ARCHITECTURE §3), but there is no public function
 on `simulation`'s API to charge or refund an arbitrary cost — only `buyAnimals`, `takeLoan`,
 `repayLoan`, `hire`/`fire`/`setWage`, none of which fit "charge N currency for a terraform stroke /
@@ -37,6 +39,8 @@ function of terrain/road/water state, not of history — flagging it only so nob
 this dependency first.
 
 ## 3. (not core — `CameraRig`) No modifier-aware wheel hook
+
+**Status 2026-12-30:** still open. `CameraRig` zooms on every wheel event (`core/CameraRig.js:149`), and `tools` has no wheel handler of its own any more: brush size is `[` and `]` only.
 
 `CameraRig`'s `wheel` listener always zooms the camera (`src/core/CameraRig.js`, no modifier check).
 The spec asks for "mouse wheel + shift adjusts radius" on the terrain/zone brush. `tools` cannot

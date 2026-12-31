@@ -48,7 +48,7 @@ const api = {
     if (!parts) return false;
     for (const m of MODALS) if (parts[m].isOpen()) { parts[m].hide(); return true; }
     if (parts.toolbar.getOpen()) { parts.toolbar.openCategory(null); return true; }
-    if (parts.sidepanel.isOpen()) { parts.sidepanel.hide(); return true; }
+    if (parts.sidepanel.isOpen()) { parts.sidepanel.close(); return true; }
     return false;
   },
   /** Replace toolbar categories: [{id, name, icon, key, hint, items:[{id, name, icon, tool, options, cost, desc}]}]. */
@@ -98,12 +98,13 @@ function onKey(e) {
   const t = e.target;
   if (t && t.closest && t.closest('input,textarea,select,[contenteditable]')) return;
   const w = s.world;
+  parts.tooltip.hide();   // a key can close the panel its button was on, and then no mouseout comes
   switch (e.code) {
     case 'Escape':
       if (MODALS.some((m) => parts[m].isOpen())) for (const m of MODALS) parts[m].hide();
       else if (s.activeTool) requestTool(null, null, null);
       else if (parts.toolbar.getOpen()) parts.toolbar.openCategory(null);
-      else if (parts.sidepanel.isOpen()) { ctx.events.emit('selection:clear', {}); if (!ctx.modules.get('tools')) { w.selection.kind = null; w.selection.id = null; } parts.sidepanel.hide(); }
+      else if (parts.sidepanel.isOpen()) parts.sidepanel.close();
       e.preventDefault(); break;
     case 'Space': setSpeed(w.time.paused ? s.speedMult || 1 : 0); e.preventDefault(); break;
     case 'Comma': { const i = SPEED_STEPS.indexOf(s.speedMult); setSpeed(w.time.paused ? 0 : SPEED_STEPS[Math.max(0, i - 1)]); break; }
@@ -144,7 +145,7 @@ export default {
       s = {
         ctx, world: ctx.world, api, parkName: ctx.params?.park || 'Serengeti Ridge', speedMult: 1,  // same default + ?park= as buildings' gate sign
         reputation: 0.5, activeTool: null,
-        popHistory: [], lastReport: null, settings: { fps: false, autoReport: true, volume: 0.8 }, setSpeed, requestTool,
+        popHistory: [], lastReport: null, rebuildCosts: {}, settings: { fps: false, autoReport: true, volume: 0.8 }, setSpeed, requestTool,
       };
       styleEl = document.createElement('style'); styleEl.id = 'sf-ui-style'; styleEl.textContent = CSS;
       document.head.appendChild(styleEl);
@@ -179,7 +180,7 @@ export default {
       const ev = ctx.events;
       ev.on('ui:notify', (p) => parts && parts.notifications.push(p?.level || 'info', p?.text ?? '', p || {}));
       ev.on('tool:preview', (p) => { if (!parts) return; s.toolPreview = p || null; parts.toolbar.refresh(); });
-      ev.on('tool:selected', (p) => { if (!parts) return; const tool = p?.tool ?? null; s.activeTool = tool ? { tool, options: p.options ?? (s.activeTool?.tool === tool ? s.activeTool.options : null), item: s.activeTool?.tool === tool ? s.activeTool.item : null } : null; parts.toolbar.refresh(); });
+      ev.on('tool:selected', (p) => { if (!parts) return; const tool = p?.tool && p.tool !== 'select' ? p.tool : null; s.activeTool = tool ? { tool, options: p.options ?? (s.activeTool?.tool === tool ? s.activeTool.options : null), item: s.activeTool?.tool === tool ? s.activeTool.item : null } : null; parts.toolbar.refresh(); });
       ev.on('economy:updated', () => parts && parts.topbar.refresh());
       ev.on('weather:changed', () => parts && parts.topbar.refresh());
       ev.on('time:set', () => parts && parts.topbar.refresh());
@@ -211,6 +212,10 @@ export default {
       });
       ev.on('module:failed', (p) => parts && parts.notifications.push('error', `Module "${p?.id}" failed during ${p?.phase}.`, { sub: String(p?.error || '').slice(0, 120), ttl: 20 }));
       ev.on('animal:spawned', () => parts && parts.minimap.redraw());
+      // the only place the price of rebuilding a ruin is told
+      ev.on('fire:building', (p) => { if (s && p?.rebuildCost != null) s.rebuildCosts[p.id] = p.rebuildCost; });
+      ev.on('fire:rebuilt', (p) => { if (s) delete s.rebuildCosts[p?.id]; });
+      ev.on('building:removed', (p) => { if (parts) parts.minimap.redraw(); });
       ev.on('building:placed', () => parts && parts.minimap.redraw());
       ev.on('core:ready', () => parts && api.refresh());
 
@@ -224,11 +229,12 @@ export default {
     }
   },
 
-  save: () => (s ? { parkName: s.parkName, reputation: s.reputation, popHistory: s.popHistory, lastReport: s.lastReport, speedMult: s.speedMult, autoReport: s.settings.autoReport } : null),
+  save: () => (s ? { parkName: s.parkName, reputation: s.reputation, popHistory: s.popHistory, lastReport: s.lastReport, rebuildCosts: s.rebuildCosts, speedMult: s.speedMult, autoReport: s.settings.autoReport } : null),
   restore(data) {
     if (!parts || !data) return;
-    const { autoReport, ...rest } = data;
-    Object.assign(s, rest); s.settings.autoReport = autoReport;
+    // by name: a park can come from a file, and must not reach the rest of `s`
+    for (const k of ['parkName', 'reputation', 'popHistory', 'lastReport', 'rebuildCosts', 'speedMult']) if (data[k] !== undefined) s[k] = data[k];
+    s.settings.autoReport = !!data.autoReport;
     // parks saved before 2026-12-25 hold a speed that was 20 times too fast
     if (!ctx.world.time.paused) ctx.app.setSpeed(BASE_SPEED * s.speedMult);
     api.refresh();
@@ -240,6 +246,7 @@ export default {
       parts.topbar.update(dt);
       parts.notifications.update(dt);
       parts.minimap.update(dt);
+      parts.sidepanel.follow();
       acc05 += dt; acc02 += dt;
       if (acc02 >= 0.2) {
         acc02 = 0;

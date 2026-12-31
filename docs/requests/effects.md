@@ -48,6 +48,8 @@ existing entries under `environment`.
 
 ## (not new, reproduced) `environment`'s hard dark horizon band
 
+**Status 2026-12-30:** the cause was fixed in `environment` (`atmosphere.js:72-86`, see its README History, 2026-09-05). A fainter smudgy band is still listed under `environment` in `docs/STATUS.json`.
+
 `environment`'s own round-2 entry in `docs/STATUS.json` already flags "Hard dark band at the horizon
 where the sky dome meets its ground colour" as a major, not yet independently re-checked since the
 exposure fixes. Reproduced here in `tools/shots/effects-heat-13.png` and `tools/shots/effects-night-22.png`

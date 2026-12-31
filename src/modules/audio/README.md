@@ -20,9 +20,9 @@ loaded, subscribed and silent.
 ## Public API — `ctx.modules.get('audio')`
 
 ```js
-start() → Promise                      // resume/unlock the AudioContext (idempotent)
+start() → Promise<boolean>             // resume/unlock the AudioContext (idempotent) → isRunning()
 isRunning() → boolean
-state() → object                       // context state, current bus levels, layer mix
+state() → string                       // 'idle' | 'suspended' | 'running' | 'closed' | 'unavailable'
 play(sound, {x, z, y?, gain?, dist?}?) // one shot; omit position → at the camera target.
                                        // Also driven by the audio:play event. Keys in list().
 list() → string[]                      // animals: lion elephant elephant_rumble zebra hyena
@@ -34,12 +34,14 @@ setVolume(bus, v) / getVolume(bus)     // v 0..2, buses 'master'|'ambience'|'ani
 mute(on)
 engine(id, {x, z, rpm, load?})         // start/update a looping vehicle engine
 engineStop(id)
-selfTest() → object                    // schedules one of everything; returns per-bus peak levels
-getLevels() → object                   // per-bus RMS/peak from the analysers
-getLayers() → object                   // current ambience layer gains (insects/frogs/birds/wind)
-getLog() → entry[]                     // what played, when, at what gain (debug)
-setHint({water, storm, weather})       // bias the ambience mix (traffic/roads call this near water)
-buses / layers                         // live handles (debug/panels)
+selfTest() → Promise<{sound: rmsDb}>   // renders every sound offline; works without a live context
+lastSelfTest() → object | null         // details of that run (peak, zero-crossing estimate, seconds)
+getLevels() → Float32Array             // rms dBFS per bus, in `buses` order (live, do not mutate)
+getLayers() → Float32Array             // smoothed 0..1 level per ambience layer, in `layers` order
+getLog() → entry[]                     // last 12 sounds, newest first: {sound, x, z, dist, t, bus}
+setHint({water, storm, weather})       // override the ambience inputs (only the showcase does)
+buses / layers                         // names: master ambience animals vehicles ui /
+                                       //   wind grass birds insects frogs rain thunder fire
 ```
 
 ### Events
@@ -47,13 +49,13 @@ buses / layers                         // live handles (debug/panels)
 | event | direction | payload |
 |---|---|---|
 | `audio:play` | consumes | `{sound, x?, z?, gain?}` — the recommended way for other modules to trigger sounds |
-| `ui:notify` | consumes | chime (good/info) or error blip |
+| `ui:notify` | consumes | error blip for `error`, otherwise a chime (a low one for `warn`) |
 | `economy:updated` | consumes | cash sound on positive income events |
 | `time:set` | consumes | re-blends the ambience bed |
 | `weather:changed` | consumes | rain/wind layer + thunder scheduling |
 | `tool:selected` | consumes | click |
 | `building:placed` | consumes | place sound |
-| `animal:state` | consumes | plays the species call when the state matches call/roar/trumpet/etc. |
+| `animal:state` | consumes | plays the species call when the state matches call/roar/trumpet/etc. (no state `animals` emits today does; calls in the game come from this module's own random scheduler, `engine.js _wild`) |
 | `vehicle:despawned` | consumes | stops that vehicle's engine loop |
 
 ## Modules consumed (all optional)
@@ -65,13 +67,14 @@ module is fully functional without them.
 
 | preset | tod | what it shows |
 |---|---|---|
-| `overview` | 12 | day ambience mix (insects low, birds high, wind mid) |
-| `close` | 17 | dusk transition + spatialised calls near the camera |
+| `overview` | 15 | afternoon mix: gusting wind, grass rustle, birds, spontaneous calls |
+| `close` | 16.5 | animal-call burst: every species cycling at 15–40 m around the camera target |
 | `night` | 22 | night mix: insects/frogs dominant, birds ~0, wind low |
-| `storm` | 15 | storm bed: rain noise, wind up, thunder |
+| `storm` | 17 | storm bed: rain noise, wind up, thunder |
 
-Screenshots need `--gesture` (unlocks the AudioContext) and are judged from the JSON
-(`getLevels`/`getLayers`/`getLog` via `--eval`), not the pixels.
+Judged from the JSON (`getLevels`/`getLayers`/`getLog` via `--eval`), not the pixels: `tools/screenshot.mjs` launches with
+the autoplay policy off, so the AudioContext starts by itself. `node src/modules/audio/shot.mjs` captures the page with the
+panel and writes the `selfTest()` table.
 
 ## Measured
 
@@ -100,5 +103,3 @@ burns; rain douses the layer. Meters extend automatically (panel reads LAYER_NAM
 * No music. SimSafari's menu theme is out of scope (and would need a composition, not a synth bed).
 * iOS Safari requires the unlock gesture inside a touchend — the pointerdown path here covers
   desktop and Android but is untested on iOS.
-* README (this file) written 2026-09-05 by the integrator after the original builder's docs were
-  lost to the API spend limit; code is the builder's, unmodified.

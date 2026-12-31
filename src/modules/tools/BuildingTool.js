@@ -1,6 +1,6 @@
 // Building tool: ghost preview from buildings.preview(), validity colouring from canPlace(),
 // rotation (R / shift+R), place on click, bulldoze mode.
-import { COST, pickEntity, spend, canAfford } from './common.js';
+import { pickEntity, spend, canAfford, healZones, keepZones } from './common.js';
 
 export const BuildingTool = {
   id: 'building',
@@ -20,7 +20,7 @@ export const BuildingTool = {
 
     if (S.options.bulldoze) {
       const hit = pickEntity(ctx, e.ground.x, e.ground.z, { kinds: ['building'] });
-      if (hit) bulldoze(ctx, S, buildings, hit.id);
+      if (hit) S.remove('building', hit.id);
       return;
     }
     const type = S.options.type;
@@ -29,15 +29,25 @@ export const BuildingTool = {
     if (!chk.ok) { ctx.events.emit('ui:notify', { level: 'warn', text: `cannot place ${type}: ${chk.reasons.join(', ')}` }); return; }
     const cost = buildings.getType(type)?.cost || 0;
     if (!canAfford(ctx, cost, buildings.getType(type)?.name || type)) return;
+    const zones = keepZones(ctx);
     const id = buildings.place(type, e.ground.x, e.ground.z, S.options.rot);
     if (!id) return;
     spend(ctx, cost, 'buildings');
     const rec = buildings.get(id);
-    const state = { id };
+    const state = { burnt: false };
     S.undo.push({
       label: 'building:place',
-      undo(ctx) { const b = ctx.modules.get('buildings'); if (b) b.remove(state.id); spend(ctx, -cost, 'buildings'); },
-      redo(ctx) { const b = ctx.modules.get('buildings'); if (b) state.id = b.place(type, rec.x, rec.z, rec.rot, { force: true }); spend(ctx, cost, 'buildings'); },
+      undo(ctx) {
+        const b = ctx.modules.get('buildings');
+        state.burnt = isRuin(b?.get(id));                      // a ruin is worth nothing, also through undo
+        if (!b?.remove(id)) return false;
+        healZones(ctx, zones);
+        if (!state.burnt) spend(ctx, -cost, 'buildings');
+      },
+      redo(ctx) {
+        if (!putBack(ctx, rec, state.burnt)) return false;
+        if (!state.burnt) spend(ctx, cost, 'buildings');
+      },
     });
     ctx.events.emit('tool:applied', { tool: 'building', detail: { type, id, cost } });
   },
@@ -57,28 +67,13 @@ export const BuildingTool = {
   },
 };
 
-function bulldoze(ctx, S, buildings, id) {
-  const rec = buildings.get(id);
-  if (!rec) return;
-  if (!buildings.remove(id)) return;
-  const refund = (rec.cost || 0) * COST.bulldozeRefundFrac;
-  spend(ctx, -refund, 'buildings');
-  if (ctx.world.selection.kind === 'building' && ctx.world.selection.id === id) {
-    ctx.world.selection.kind = null; ctx.world.selection.id = null;
-    ctx.events.emit('selection:changed', { kind: null, id: null });
-  }
-  const state = { id };
-  S.undo.push({
-    label: 'building:bulldoze',
-    undo(ctx) {
-      const b = ctx.modules.get('buildings'); if (!b) return;
-      state.id = b.place(rec.type, rec.x, rec.z, rec.rot, { force: true });
-      spend(ctx, refund, 'buildings');
-    },
-    redo(ctx) {
-      const b = ctx.modules.get('buildings'); if (!b) return;
-      b.remove(state.id); spend(ctx, -refund, 'buildings');
-    },
-  });
-  ctx.events.emit('tool:applied', { tool: 'building', detail: { bulldoze: true, type: rec.type, refund } });
+/** Burned down: nothing left to sell. */
+export function isRuin(rec) { return rec?.state === 'burnt'; }
+
+/** Put a removed building back under its old id, so older undo steps still find it. */
+export function putBack(ctx, rec, ruin) {
+  const b = ctx.modules.get('buildings');
+  if (!b?.place(rec.type, rec.x, rec.z, rec.rot, { force: true, id: rec.id })) return false;
+  if (ruin) b.setState(rec.id, { state: 'burnt', staff: 0, visitors: 0 });
+  return true;
 }

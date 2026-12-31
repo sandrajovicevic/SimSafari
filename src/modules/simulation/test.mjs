@@ -582,6 +582,61 @@ console.log('\nWave P2 — fire');
   assert(v5.scorch[gi] < 0.25, `fire: scorch fades over a season (${v5.scorch[gi].toFixed(2)})`);
   assert(v5.cover[gi] > minAfter, `fire: burnt cell regrows (${minAfter.toFixed(3)} -> ${v5.cover[gi].toFixed(3)})`);
 
+  // a water drop puts out what burns under it, at once; outside the drop the fire goes on
+  {
+    const make = () => { const p = makeSim(18, { biome: true }); p.sim.veg.ignite(-300, -250, 60); return p; };
+    const p = make(), q = make(), v = p.sim.veg, u = q.sim.veg;
+    const inside = (i) => { const ix = i % v.res, iz = (i - ix) / v.res; return Math.hypot((ix + 0.5) * v.cell - half + 300, (iz + 0.5) * v.cell - half + 250) <= 32; };
+    const fuel = v.cover.slice(), lit = v.fireStats().burning, cash = p.world.economy.cash;
+    const res = p.sim.waterDrop(-300, -250, 32);
+    let on = 0, dry = 0, moved = 0;
+    for (let i = 0; i < v.nCells; i++) { if (inside(i)) { if (v.burn[i] === 1) on++; if (!(v.wet[i] > 0)) dry++; } else if (v.burn[i] !== u.burn[i] || v.wet[i] !== u.wet[i] || v.burnDays[i] !== u.burnDays[i]) moved++; }
+    assert(res.out > 0 && on === 0 && dry === 0 && v.fireStats().burning === lit - res.out && lit > res.out, `fire: a water drop puts out the ${res.out} burning cells it lands on (${lit} burned) and leaves them wet`);
+    assert(moved === 0 && v.cover.every((c, i) => c === fuel[i]) && Math.abs(cash - p.world.economy.cash - res.cost) < 0.01, 'fire: nothing changes outside the drop, no plant is lost, and it costs what it says');
+    assert(p.events.some((e) => e.n === 'fire:changed'), 'fire: the flames are told to go out at once');
+    p.sim.runDays(3); q.sim.runDays(3);
+    let burnt = 0, burntDry = 0;
+    for (let i = 0; i < v.nCells; i++) if (inside(i)) { if (v.burn[i]) burnt++; if (u.burn[i]) burntDry++; }
+    assert(burnt === 0 && burntDry > 0, `fire: the watered ground does not burn in the next days (${burntDry} cells burned there without water)`);
+  }
+
+  // drought never slows a fire, and a contained fire stays one a park can live through
+  {
+    const burn = (drought, stamina, days) => {
+      let ha = 0, max = 0;
+      for (let k = 0; k < 12; k++) {
+        const { sim: s } = makeSim(1, { biome: true }), v = s.veg;
+        v.ignite(-300 + k * 40, -250 + (k % 5) * 80, 24, stamina);
+        for (let d = 1; d <= days; d++) v.stepFire({ rain: v.rainfall('dry', drought), drought, windX: 1, windZ: 0.2, day: d + k * 50 });
+        const x = v.burntOutTotal * v.cellHa; ha += x / 12; max = Math.max(max, x);
+      }
+      return { ha, max };
+    };
+    const n = burn(0, Infinity, 10), half1 = burn(0.6, Infinity, 10), full = burn(1, Infinity, 10);
+    assert(half1.ha >= n.ha && full.ha >= n.ha, `fire: a drought burns at least as much as a normal dry day (${n.ha.toFixed(1)} ha; drought ${half1.ha.toFixed(1)} / ${full.ha.toFixed(1)})`);
+    const c = burn(1, VEG.fire.stamina, 40);
+    assert(c.ha < 12 && c.max < 18, `fire: lightning in a full drought still contains itself (mean ${c.ha.toFixed(1)}, worst ${c.max.toFixed(1)} ha)`);
+  }
+
+  // burnt buildings: 40 % of the catalogue price to rebuild, no effect meanwhile, and they can burn again
+  {
+    const PRICE = { lodge: 320000, waterhole: 19000, shop: 56000 };
+    const p = makeSim(19, { biome: true }, { buildingInfo: (t) => (PRICE[t] ? { cost: PRICE[t] } : null) }), s = p.sim;
+    const find = (t) => [...p.world.buildings.values()].find((b) => b.type === t);
+    const burnDown = (b) => { p.events.length = 0; s.veg.resetFire(); s.veg.ignite(b.x, b.z, 24); s._fireBuildings(); return p.events.find((e) => e.n === 'fire:building' && e.p.id === b.id)?.p ?? null; };
+    assert(burnDown(find('lodge'))?.rebuildCost === 128000 && burnDown(find('waterhole'))?.rebuildCost === 7600, 'fire: rebuilding costs 40 % of the price: $128,000 for a lodge, $7,600 for a water pump');
+    const pump = find('waterhole'), h = p.world.habitats.get(1), wet = s.habitatStat(h).water;
+    s.noteRebuilt(pump.id); burnDown(pump); pump.state = 'burnt'; // what park does on fire:building
+    assert(s.habitatStat(h).water < wet - 0.2, `fire: a burnt pump waters nothing, from the same day (${wet.toFixed(2)} -> ${s.habitatStat(h).water.toFixed(2)})`);
+    assert(burnDown(pump) === null, 'fire: a ruin does not burn down again');
+    pump.state = 'ok'; s.noteRebuilt(pump.id);
+    assert(s.habitatStat(h).water === wet && burnDown(pump) !== null, 'fire: rebuilt, it waters again and can burn again');
+    for (const b of p.world.buildings.values()) if (b.type !== 'gate') b.state = 'burnt'; // a gate stays, or nobody would come
+    s.veg.resetFire(); s.runDays(2); const r = s.getReport();
+    assert(r.visitors > 0 && r.incomeBreakdown.lodge === 0 && r.lodgeNights === 0 && r.lodging.lodge.beds === 0 && s._buildingCounts().total === 1, 'fire: burnt buildings give no beds, guests, room income or bonuses');
+    assert(r.expenseBreakdown.buildings < 60 * 1.4, `fire: and cost no upkeep ($${fmt(r.expenseBreakdown.buildings)} for the gate alone)`);
+  }
+
   // determinism: same seed, same fire -> identical burnt maps
   const d1 = makeSim(16, {}), d2 = makeSim(16, {});
   d1.sim.veg.ignite(0, 0, 24); d2.sim.veg.ignite(0, 0, 24);
@@ -845,6 +900,52 @@ console.log('\nWave P3 — biodiversity + missions');
       `fire-season: defended park survives the season (0 buildings, ${defEnd?.detail.haLost} ha of ${defEnd?.detail.maxHa}) → won ${defEnd?.stars} star(s)`);
   }
 
+  // ---- fire-season is a dry-season mission whenever it starts; the rains it held back come afterwards
+  {
+    const statuses = [];
+    for (const start of [1, 46, 91, 135]) for (const seed of [1, 2, 3]) {
+      const s = makeSim(seed, { biome: true });
+      if (start > 1) s.sim.runDays(start - 1);
+      s.sim.startMission('fire-season'); s.sim.runDays(92);
+      statuses.push(s.sim.getMissionState().status);
+    }
+    assert(statuses.every((x) => x === 'failed'), `fire-season: doing nothing loses from day 1, 46, 91 and 135 (${statuses.filter((x) => x === 'failed').length} of ${statuses.length} lost)`);
+
+    const gentle = { id: 'fire-season', name: 't', brief: '', goal: { type: 'survive-fire', fires: 1, stamina: 5, maxBuildingsLost: 99, maxHa: 999 }, deadlineDays: 90, stars: [{ buildings: 99, ha: 999 }, { buildings: 0, ha: 0 }, { buildings: 0, ha: 0 }] };
+    const seasonsOf = (startDay, total, stop) => {
+      const s = makeSim(4, { biome: true }), all = [];
+      for (let d = 1; d <= total; d++) {
+        if (d === startDay) s.sim.startMission(gentle);
+        if (d === stop) s.sim.abandonMission();
+        s.sim.runDays(1); all.push(s.sim.getReport().season);
+      }
+      const runs = []; for (const x of all) { if (runs.at(-1)?.[0] === x) runs.at(-1)[1]++; else runs.push([x, 1]); }
+      return { s, runs: runs.map((r) => r.join(' ')).join(', ') };
+    };
+    const mid = seasonsOf(100, 390);
+    assert(mid.runs === 'dry 90, wet 10, dry 90, wet 90, dry 90, wet 20', `fire-season: started in the rains it holds the dry, then a whole wet season follows (${mid.runs})`);
+    const early = seasonsOf(1, 200);
+    assert(early.runs === 'dry 91, wet 90, dry 19', `fire-season: started on day 1 the rains wait one day for its end (${early.runs})`);
+    assert(seasonsOf(100, 200, 100).runs === 'dry 90, wet 90, dry 20' && seasonsOf(20, 200, 50).runs === 'dry 90, wet 90, dry 20', 'fire-season: given up before it held any rain back, the calendar is untouched');
+    const quit = seasonsOf(100, 240, 120);
+    assert(quit.runs === 'dry 90, wet 10, dry 20, wet 90, dry 30', `fire-season: given up in the middle, the rains come the next day (${quit.runs})`);
+    assert(mid.s.notes.some((n) => /rains stay away/.test(n)) && mid.s.notes.filter((n) => /wet season has begun/.test(n)).length === 3, 'fire-season: the player is told that the rains stay away, and when they come');
+    assert(/rain/.test(mid.s.sim.listMissions().find((m) => m.id === 'fire-season').brief), 'fire-season: the mission text says the rains stay away');
+    // locusts still follow the held-back rains: the counter starts with the first wet day
+    const lo = makeSim(4, { biome: true }); lo.sim.runDays(99); lo.sim.mission.start(gentle, 100); lo.sim.runDays(90); const before = lo.sim.locusts.wetDays; lo.sim.runDays(2);
+    assert(before === 0 && lo.sim.locusts.wetDays >= 1, 'fire-season: locusts count their days from the first rains after it');
+    // a save made during the mission, and an old save without the new field
+    const a = makeSim(5, { biome: true }), b = makeSim(5, { biome: true });
+    a.sim.runDays(99); a.sim.mission.start(gentle, 100); a.sim.runDays(40);
+    b.sim.runDays(3); const cut = structuredClone(a.sim.saveState()); b.sim.restoreState(structuredClone(cut));
+    b.sim.mission.mission = gentle; // the test row is not in the table restore reads from
+    a.sim.runDays(100); b.sim.runDays(100);
+    assert(JSON.stringify(a.sim.reports) === JSON.stringify(b.sim.reports), 'fire-season: a game saved while the rains are held back continues identically');
+    const old = makeSim(6, { biome: true }); old.sim.runDays(120); const o = structuredClone(old.sim.saveState()); delete o.fields.seasonShift; delete o.mission.heldRain;
+    b.sim.restoreState(o); old.sim.runDays(80); b.sim.runDays(80);
+    assert(JSON.stringify(old.sim.reports) === JSON.stringify(b.sim.reports), 'seasons: a save from before this change keeps the plain calendar, also when loaded over a shifted one');
+  }
+
   // ---- free play unchanged + reset round-trip (ideas-wave-rules #12: run → reset → identical run)
   {
     const a = makeSim(41), b = makeSim(41);
@@ -1025,6 +1126,31 @@ console.log('\nWave P4 — tiers, trust, advisors');
     const sim = makeTierPark(59); sim.sim.runDays(2);
     const hs = Object.values(sim.sim.getReport().habitats || {});
     assert(hs.length && hs.every((h) => Object.values(h.species).every((x) => 'need' in x)), 'report: every habitat species row carries need (the overgrazing input)');
+    // every rule speaks on the bad side of its line and is silent on the good side
+    {
+      const says = (o, key, days = 1) => { let st = null, r; for (let d = 1; d <= days; d++) { r = advise(rep(d, o), st); st = r.state; } return r.messages.find((m) => m.key === key)?.text ?? null; };
+      const lodge = (occupancy, want = 0, occupied = 0) => ({ lodging: { lodge: { beds: 24, occupancy, want, occupied } } });
+      const sides = {
+        'herd-unhappy': [{ happiness: { lion: 0.2, zebra: 0.9 } }, { happiness: { lion: 0.8, zebra: 0.9 } }],
+        'animals-dying': [{ died: 5, born: 1 }, { died: 5, born: 6 }],
+        overgrazed: [{ habitats: { 1: { species: { zebra: { food: 30, need: 44 } } } } }, { habitats: { 1: { species: { zebra: { food: 44, need: 30 }, lion: { food: 5, need: 9 } } } } }],
+        'fire-burning': [{ fire: { burning: 4 } }, { fire: { burning: 0 } }],
+        'biodiversity-low': [{ biodiversity: { index: 40 } }, { biodiversity: { index: 88 } }],
+        'losing-money': [{ net: -2000 }, { net: 2000 }],
+        'near-bankrupt': [{ cash: -30000 }, { cash: 30000 }],
+        'rooms-idle': [lodge(0.2), lodge(0.9)],
+        'rooms-turning-away': [lodge(1, 40, 24), lodge(1, 24, 24)],
+        'layoff-memory': [{ villageTrust: 0.3 }, { villageTrust: 0.7 }],
+        'poach-risk': [{ poachRisk: 0.04 }, { poachRisk: 0.001 }],
+        understaffed: [{ staffCoverage: { guide: 0.4 } }, { staffCoverage: { guide: 1 } }],
+        'morale-low': [{ morale: 0.2 }, { morale: 0.8 }],
+      };
+      const wrong = Object.keys(sides).filter((k) => !says(sides[k][0], k) || says(sides[k][1], k));
+      assert(!wrong.length, `advise: every rule fires on trouble and only on trouble (wrong: ${wrong.join(', ') || 'none'})`);
+      assert(/lions are miserable/.test(says({ happiness: { lion: 0.2, zebra: 0.9 } }, 'herd-unhappy')), 'advise: the unhappiest species is named');
+      st = null; for (let d = 1; d <= 2; d++) { out = advise(rep(d, { net: d === 1 ? -100 : 900, staffCoverage: { guide: d === 1 ? 0.5 : 0.8 } }), st); st = out.state; }
+      assert(!/−\$/.test(out.messages.find((m) => m.key === 'losing-money').text) && !/undefined/.test(out.messages.find((m) => m.key === 'understaffed').text), 'advise: inside the band a small profit is not called a loss, and the short role is still named');
+    }
     // critical ranks above warn; advisor attribution
     out = advise(rep(8, { morale: 0.3, net: -5000, died: 5 }));
     assert(out.messages[0].level === 'critical', 'advise: critical sorts first');
@@ -1261,6 +1387,64 @@ console.log('\nmanagement and buildings');
   assert(strikes >= 2 && strikes <= 15, `lightning starts a fire in some dry seasons (${strikes} of 24, 30 % expected)`);
 }
 
+// ---------------------------------------------------------------- maintenance, lodge staff, the entrance gate
+{
+  // like the opening park of the game: $15, 2 of 7 maintenance, 3 of 4 lodge staff (bills and beds as in the buildings catalogue)
+  const UP = { gate: 240, lodge: 1850, shop: 270, ranger_station: 430, staff_village: 115, workshop: 310, vet_clinic: 580, hide: 150, waterhole: 130, restaurant: 720, cottage: 520, tent: 95 };
+  const opening = (seed, staff = {}) => {
+    const s = makeSim(seed, { ticketPrice: 15, biome: true, animalScale: 0.4, cash: 5e6, staff: { ranger: 2, keeper: 4, guide: 7, maintenance: 2, lodge: 3, ...staff } }, { buildingInfo: (t) => ({ upkeep: UP[t], ...(t === 'lodge' ? { beds: 24 } : {}) }) });
+    s.world.buildings.delete([...s.world.buildings.values()].find((b) => b.type === 'hide').id);
+    ['restaurant', 'cottage', ...Array(8).fill('tent')].forEach((type, i) => s.world.buildings.set('x' + i, { id: 'x' + i, type, x: -80 + 14 * i, z: 500, w: 7, d: 7, state: 'ok' }));
+    s.sim.replan(); return s;
+  };
+  const year = (staff) => { let cash = 0, sat = 0; for (const seed of [1, 2, 3, 4, 5, 6]) { const s = opening(seed, staff); s.sim.runDays(365); cash += s.world.economy.cash / 6; sat += s.world.economy.history.reduce((a, h) => a + h.satisfaction, 0) / 365 / 6; } return { cash, sat }; };
+  const o = opening(1); o.sim.runDays(30);
+  assert(o.sim.staffNeeds.maintenance === 7 && o.sim.staffNeeds.lodge === 4 && o.sim._shape() === 0 && o.sim._lodgeCare().open === 1 && o.sim._lodgeCare().spend === 1,
+    'staff: the opening park (2 of 7 maintenance, 3 of 4 lodge staff) is the neutral point');
+  const base365 = year({}), full = year({ maintenance: 7, lodge: 4 }), none = year({ maintenance: 0, lodge: 0 });
+  assert(full.cash > base365.cash + 50000 && full.sat > base365.sat, `staff: hiring up to the need pays for its wages ($${fmt(full.cash - base365.cash)} more in a year, satisfaction ${base365.sat.toFixed(3)} -> ${full.sat.toFixed(3)})`);
+  assert(none.cash < base365.cash - 300000 && none.sat < base365.sat - 0.04, `staff: firing them all clearly hurts ($${fmt(none.cash - base365.cash)} in a year, satisfaction ${none.sat.toFixed(3)})`);
+  const l0 = opening(2, { lodge: 0 }), l2 = opening(2, { lodge: 2 }); l0.sim.runDays(3); l2.sim.runDays(3);
+  assert(l0.sim.getReport().incomeBreakdown.lodge === 0 && l2.sim.getLodging().lodge.open === 16 && l0.sim.getAdvice().some((m) => m.key === 'beds-closed'), 'staff: without lodge staff the beds stay closed (2 of 4 open 16 of 24), and the liaison says so');
+  const m0 = opening(2, { maintenance: 0 }); m0.sim.runDays(10); const early = m0.sim.condition; m0.sim.runDays(50);
+  assert(early > 0.1 && m0.sim.condition < 0.05 && m0.sim.getAdvice().some((m) => m.key === 'run-down'), 'staff: without maintenance the park runs down over weeks, and the liaison says so');
+
+  const g = makeSim(3, { biome: true }); g.sim.runDays(1);
+  const gate = [...g.world.buildings.values()].find((b) => b.type === 'gate');
+  const told = () => g.notes.filter((n) => /no visitors can come in/.test(n)).length;
+  g.world.buildings.delete(gate.id); g.world.buildings.set('fg', { id: 'fg', type: 'fencegate', x: 0, z: 100, w: 7, d: 2, state: 'ok' });
+  g.sim.runDays(6);
+  assert(g.sim.getReport().visitors === 0 && g.sim.getState().plannedArrivals === 0 && told() === 1, `gate: without an entrance gate nobody comes in (a fence gate is none), and the player is told once (${told()})`);
+  g.world.buildings.set(gate.id, gate); g.sim.checkGate(); g.sim.runDays(2);
+  assert(g.sim.getReport().visitors > 50, `gate: with a gate they come back (${g.sim.getReport().visitors})`);
+  gate.state = 'burnt'; g.sim.runDays(3);
+  assert(g.sim.getReport().visitors === 0 && told() === 2 && g.notes.some((n) => /gate burned down/.test(n)), 'gate: a burnt one lets nobody in until it is rebuilt');
+  const empty = createPlainWorld({ seed: 1 }), said = []; const e = new Simulation(empty, new Rng(1), { notify: (l, t) => said.push(t) }); e.runDays(1);
+  assert(!said.some((t) => /gate/.test(t)), 'gate: an empty map says nothing');
+}
+
+{ // hunts the player sees are part of the simulation's hunting, not on top of it
+  const run = (watched) => { let prey = 0, eaten = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const s = makeSim(seed), hid = [...s.sim.pop.keys()].find((k) => (s.sim.pop.get(k).get('lion')?.n || 0) > 0), m = s.sim.pop.get(hid);
+      for (let d = 0; d < 60; d++) { if (watched && d % 3 === 0 && s.sim.mayCatch(hid)) { const q = ['impala', 'zebra', 'wildebeest'].find((k) => (m.get(k)?.n || 0) > 0); if (q) s.sim.noteHunted(q, hid); } s.sim.runDays(1); }
+      for (const [k, r] of m) if (k !== 'lion' && k !== 'cheetah') prey += r.n; eaten += s.sim.totals.predation;
+    } return { prey, eaten }; };
+  const a = run(false), b = run(true);
+  assert(a.eaten > 0 && b.eaten <= a.eaten + 12 && b.prey > a.prey * 0.9, `kills in view do not add up with the unseen ones (eaten ${a.eaten} unwatched, ${b.eaten} watched; prey left ${a.prey} and ${b.prey})`);
+  const s = makeSim(3), hid = [...s.sim.pop.keys()].find((k) => (s.sim.pop.get(k).get('zebra')?.n || 0) > 0), n = s.sim.count('zebra');
+  s.sim.noteHunted('zebra', hid);
+  assert(s.sim.count('zebra') === n - 1 && s.sim.pop.get(hid).get('zebra').left === 0, 'a kill in view is off the books at once and not reported as run away');
+}
+
+{ // sightings made by real trucks may raise what visitors see, never lower it
+  // (first day only: later, happier visitors bring more visitors, and those a little more crowding)
+  const day1 = (n) => { const s = makeSim(5, {}, n ? { takeSightings: () => new Map([['zebra', n], ['lion', n]]) } : {}); s.sim.runDays(1); return s.sim.reports[0]; };
+  const none = day1(0), few = day1(1), many = day1(200);
+  assert(few.satisfaction >= none.satisfaction && many.satisfaction >= few.satisfaction && few.visitors === none.visitors,
+    `trucks that find animals do not lower satisfaction (${none.satisfaction} without, ${few.satisfaction} with a few, ${many.satisfaction} with many)`);
+}
+
 // ---------------------------------------------------------------- saved games
 { // a park continued from a save must play out exactly like the same park never interrupted
   const story = (s) => {
@@ -1277,6 +1461,14 @@ console.log('\nmanagement and buildings');
   A.sim.runDays(120); B.sim.runDays(120);
   const strip = (r) => JSON.stringify(r);
   const same = A.sim.reports.length === B.sim.reports.length && A.sim.reports.every((r, i) => strip(r) === strip(B.sim.reports[i]));
+  { // a save from before the fields of 2026-12-30: neutral values, and buildings that were rebuilt long ago can burn again
+    const old = structuredClone(saved), C = makeSim(11, { biome: true }); C.sim.condition = 0; C.sim.seasonShift = 33;
+    for (const k of ['seasonShift', 'condition', 'gateOpen', '_gateTold']) delete old.fields[k];
+    const ids = [...C.world.buildings.keys()]; C.world.buildings.get(ids[1]).state = 'burnt'; old.fields._fireSeenBuildings = new Set([ids[0], ids[1]]);
+    C.sim.restoreState(old);
+    assert(C.sim.seasonShift === 0 && C.sim._shape() === 0 && [...C.sim._fireSeenBuildings].join() === ids[1], 'an old save gets neutral new fields and forgets fires long repaired');
+    C.sim.runDays(20); assert(Number.isFinite(C.world.economy.cash) && C.sim.getReport().visitors > 0, 'and plays on');
+  }
   assert(same, 'the 120 days after loading are identical to the uninterrupted game');
   assert(JSON.stringify(A.sim.getMissionState()) === JSON.stringify(B.sim.getMissionState()) && A.sim.getMissionState().status !== 'active', `so is the mission, to its end (${A.sim.getMissionState().status})`);
   assert(A.world.economy.cash === B.world.economy.cash && A.world.vegetation.cover.every((v, i) => v === B.world.vegetation.cover[i]), 'and so are the cash and every plant');

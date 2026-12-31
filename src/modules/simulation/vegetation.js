@@ -165,22 +165,25 @@ export class Vegetation {
     return { cells, ha: +(cells * this.cellHa).toFixed(3) };
   }
 
-  /** Water drop: wet a disc so it cannot ignite or carry fire. Wetness decays VEG.fire.wetDecay/day. */
+  /** Water drop: wet a disc so it cannot ignite or carry fire, and put out what burns in it: those cells keep
+   * their plants and are not counted as burnt. Wetness decays VEG.fire.wetDecay/day. → {cells, ha, out} */
   wetRing(x, z, radius = 32) {
     const r = this.res, c = this.cell, half = this.world.half ?? this.world.size / 2;
     const R = Math.max(c * 0.5, +radius || 0);
     const ix0 = Math.max(0, Math.floor((x - R + half) / c)), ix1 = Math.min(r - 1, Math.floor((x + R + half) / c));
     const iz0 = Math.max(0, Math.floor((z - R + half) / c)), iz1 = Math.min(r - 1, Math.floor((z + R + half) / c));
-    let cells = 0;
+    let cells = 0, out = 0;
     for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
       const cx = (ix + 0.5) * c - half, cz = (iz + 0.5) * c - half;
       const dx = cx - x, dz = cz - z;
       if (dx * dx + dz * dz > R * R) continue;
       if (this._isWater(cx, cz)) continue;
-      this.wet[iz * r + ix] = 1; cells++;
+      const i = iz * r + ix;
+      this.wet[i] = 1; cells++;
+      if (this.burn[i] === 1) { this.burn[i] = 0; this.burnDays[i] = 0; out++; }
     }
     if (cells) { this.fireVersion++; this.world.vegetation.fireVersion = this.fireVersion; }
-    return { cells, ha: +(cells * this.cellHa).toFixed(3) };
+    return { cells, ha: +(cells * this.cellHa).toFixed(3), out };
   }
 
   /** Firebreak: bulldoze a stroke to mineral soil — every plant's cover drops to a stubble fraction
@@ -283,7 +286,7 @@ export class Vegetation {
    * scorch) -> scorch decay. Spreads only from cells that ignited on an earlier day, so a fresh
    * ignition marks time for a day like a real front. Returns true when any fire state changed. */
   stepFire(opts = {}) {
-    const rain = opts.rain ?? 0, drought = opts.drought ?? 0;
+    const rain = opts.rain ?? 0;
     const wx = opts.windX ?? 0, wz = opts.windZ ?? 0;
     const day = opts.day ?? 0;
     const r = this.res, N = this.nCells, cover = this.cover, B = this.burn, BD = this.burnDays, SC = this.scorch, W = this.wet, F = this._fuel;
@@ -301,7 +304,8 @@ export class Vegetation {
         changed = true;
       }
     }
-    const dry = Math.max(0, Math.min(1, 1.15 - rain * 1.5 - 0.6 * drought));
+    // `rain` is what the ground got: a drought has already lowered it (rainfall()), so it must not count twice
+    const dry = Math.max(0, Math.min(FIRE.dryMax, 1.15 - rain * 1.5));
     const contained = this.fireStamina <= 0; // the fire has claimed its containment budget: front stalls
     if (dry <= 0) {
       // rain: burning cells still burn out (slower fronts are not modelled) but nothing spreads

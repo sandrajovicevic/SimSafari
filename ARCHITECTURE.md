@@ -26,6 +26,7 @@ src/
     App.js                 renderer, scene, camera, loop, window.__SIM__
     World.js               shared world data model (§3)
     Saves.js               saved games: collect, IndexedDB, restore, autosave (§2)
+    SaveFile.js            a saved game as a .safari file: pack, unpack, checks on untrusted files
     StartScreen.js         continue / new park, shown before loading when a save exists
     ModuleRegistry.js      discovery, dependency order, failure isolation (§5)
     EventBus.js            typed-by-convention pub/sub (§4)

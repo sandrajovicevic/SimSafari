@@ -2,6 +2,8 @@
 // ARCHITECTURE §2); this file collects those parts, keeps them in the browser's IndexedDB and applies them again.
 // A load always starts from a fresh page: ask for it here, the page reloads, and App.start() calls apply() once
 // every module is initialised. That way no state of the previous park can leak into the loaded one.
+import { pack, unpack, checkPark, fileName } from './SaveFile.js';
+
 const DB = 'simsafari', FORMAT = 1, NEXT_KEY = 'simsafari:next';
 const AUTO = 'auto', AUTO_PREV = 'auto-prev';
 // restore order: ground, then what stands on it, then what is measured from both
@@ -37,6 +39,33 @@ async function readSave(id) {
   if (!info || !data) throw new Error('that saved game no longer exists');
   if (data.format !== FORMAT) throw new Error('that game was saved by a different version of SimSafari');
   return { info, data };
+}
+
+const parkDay = (info, data) => `${data.modules.ui?.parkName || 'My park'}, day ${info.day}`;
+
+/** A saved game as a file for another computer or browser (core/SaveFile.js). → { blob, name }. */
+export async function exportSave(id) {
+  const { info, data } = await readSave(id);
+  // an autosave leaves its slot, so it leaves the slot's name too
+  const name = id === AUTO || id === AUTO_PREV ? parkDay(info, data) : info.name;
+  return { blob: await pack({ kind: 'park', name, gameId: info.gameId, data }), name: fileName(data.modules.ui?.parkName, info.day) };
+}
+
+/** Add a park file to the saved games, always as a new one. → its info row. Nothing is stored unless the file is sound. */
+export async function importSave(file) {
+  const { name, gameId, data } = checkPark(await unpack(file), FORMAT);
+  const rows = await listSaves(), taken = (k, v) => rows.some((r) => r[k] === v), sim = data.modules.simulation;
+  let t = Date.now(), title = name;
+  while (taken('id', 's' + t.toString(36))) t++;
+  for (let n = 2; taken('name', title); n++) title = `${name} (${n})`;
+  const info = {
+    id: 's' + t.toString(36), name: title, gameId: gameId ?? 'g' + t.toString(36), savedAt: Date.now(), format: FORMAT, seed: data.seed, size: data.size,
+    day: data.time.day, hour: data.time.hour, cash: sim.economy.cash, animals: data.modules.animals.animals.length, mission: sim.mission?.status === 'active' ? String(sim.mission.id) : null,
+  };
+  const db = await openDb(), tx = db.transaction(['info', 'data'], 'readwrite'), done = finish(tx);
+  tx.objectStore('info').add(info); tx.objectStore('data').add(data, info.id);   // add, not put: never over another save
+  await done;
+  return info;
 }
 
 /** What the page was reloaded for: { load: id } | { fresh: true } | null. Reading it clears it. */
@@ -176,6 +205,8 @@ export class Saves {
     await done;
     if (this.current === id) this.current = null;
   }
+  exportFile(id) { return exportSave(id); }
+  importFile(file) { return importSave(file); }
   /** Reload the page into a saved game / a new park. */
   load(id) { reloadFor({ load: id }); }
   newPark() { reloadFor({ fresh: true }); }

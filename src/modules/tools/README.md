@@ -18,6 +18,7 @@ snapping, guides, previews, undo.
 | `SelectTool.js` | default tool: click to pick, sets `world.selection` |
 | `TerrainTool.js` | raise/lower/flatten/smooth/paint-biome |
 | `RoadTool.js` | click-to-place road path, bulldoze mode |
+| `roadEdit.js` | finding, removing, re-laying and upgrading roads after the graph has changed (see Undo/redo model) |
 | `ZoneTool.js` | brush/fill/erase zone painting via `zoning` |
 | `BuildingTool.js` | ghost preview + place/bulldoze via `buildings` |
 | `AnimalTool.js` | release-into-habitat + inspect via `animals` |
@@ -47,6 +48,8 @@ historySize() → { undo, redo }            // stack depths (cap 64, spec asks >
 
 select(kind, id)                          // sets world.selection directly + emits selection:changed
 clearSelection()                          // select(null, null)
+upgradeQuote(id) → { from, to, length, cost, affordable } | null   // next surface of a road; null when paved
+upgradeRoad(id) → boolean                 // dirt → gravel → paved where it lies, undoable
 requestDelete() → boolean                 // see "Delete confirmation" below
 
 group                                     // (getter) THREE.Group 'tools' — ring cursor, road ribbon, selection marker
@@ -74,6 +77,21 @@ vertex-coloured sheet showing that plant's cover / `maxCover`; ui's View → Veg
 {overlay:'vegetation'}`) keeps it on with total forage (Σ cover × food) instead. Verified 2026-09-26 in the live
 game: aloe disc quoted and charged $92.16 for 0.10 ha, undo refunds to the cent, redo re-charges, 0 console
 errors (`tools/shots/p1ui-plant-hover.png`, `p1ui-planted.png`, `p1ui-veg-overlay.png`).
+
+### Road quote (2026-12-30)
+While a path has at least one placed point, `RoadTool` emits `tool:preview {tool:'road', kind, points, length, cost,
+affordable, doneLength, doneCost, doneAffordable, water, bridges}` (metres and dollars rounded), and `tool:preview null` once
+the path is finished, cancelled or the tool changes. It is sent only when one of these values changes. `length`/`cost` run
+to the cursor, which is what a double-click there builds; `doneLength`/`doneCost` stop at the last placed point, which is what
+Enter builds. ui's pill shows both when they differ.
+
+* Price: the quote and the charge use the same measure, the straight legs between the snapped points. `roads` then lays a smooth
+  curve through them, so a bent road comes out slightly longer than it is billed: 0 % for two points, 0.7 % for a gentle S,
+  2.4 % for a sharp zigzag.
+* Water: sampled every metre along that same curve with `terrain.isWaterAt` (river and pans). `water` is metres of water,
+  `bridges` the decks expected (gaps under 10 m join, as in `roads/ribbon.js`). A bridge costs nothing extra; the pill
+  only says that one will be built.
+* A path `roads` refuses (under 2 m) is no longer charged.
 
 ### Held terrain stroke cost (2026-09-26)
 The P2 prerequisite "held-stroke cost under budget" is met by the terrain/zoning changes (rect-limited
@@ -120,6 +138,15 @@ poking module-owned state directly:
   rewrite the op's own closure state with whatever new id comes back, so a further undo/redo cycle
   keeps working. Known consequence: an undone-then-redone road/building/animal has a **different id**
   than the original (documented in Known gaps).
+* **2026-12-30, no refund without effect.** An op returns `false` when it found nothing to change; then no money moves, the step
+  is dropped and the player is told. Roads: a branch splits the road it starts from, so the ids an op recorded are gone. Ops
+  keep the course of each edge instead (`roadEdit.pieceOf`) and act on whatever lies there now, refunding the share removed.
+  Buildings come back under their old id (`place(..., {id})`), a ruin comes back as a ruin and is worth $0 both ways. Animals get a
+  new id; `S.liveAnimal(old)` follows it. Zones: a building or road takes the zone off its cells and removal leaves them
+  unzoned, so every such op keeps a copy of the zone grid (64 KB) and `healZones()` repaints what the undo freed.
+* **Road upgrade** changes `kind`/`width` on the live edge from `roads.getEdge()`, bumps `world.roads.version` and calls
+  `roads.rebuild()`: a write into roads' data, because remove + add would strand every truck on the edge. `roads.setKind(id, kind,
+  width)` is used instead as soon as roads has it.
 * Cost (see below) is refunded/recharged symmetrically inside every op's `undo`/`redo`.
 
 ## Player path (2026-12-24)
@@ -149,9 +176,10 @@ tool cost lands in `getSpendLog()`; only when simulation is not loaded is nothin
 | terrain paintBiome | `π·radius² · 0.6 · 0.02` per application |
 | road add | `length(m) · 22 · KINDS[kind].cost` |
 | road bulldoze | refunds 50% of the same formula |
-| zone paint/erase/fill | `cellsTouched · 0.15` |
+| zone paint/erase/fill, deleting a habitat | `cellsChanged · 0.15` ($94 a hectare); repainting a cell with its own zone is free |
+| road upgrade | length × the difference in price per metre |
 | building place | the catalogue's `cost` (`buildings.getType(type).cost`) |
-| building/generic bulldoze | refunds 50% of the building's `cost` |
+| building/generic bulldoze | refunds 50% of the building's `cost`; a burnt building pays nothing |
 | animal release | flat 750 per animal |
 
 These are original numbers (not sourced from a spec table) tuned only to be non-trivial relative to
@@ -163,8 +191,8 @@ puts the demo session into debt.
 `requestDelete()` (bound to Delete/Backspace while the select tool is active and something is
 selected) is a **two-press confirm**: the first press starts a 3-second window and emits
 `tool:confirmRequest` + `ui:notify`; a second press on the *same* selection within that window
-performs the bulldoze (building/animal/road — a habitat cannot be bulldozed this way, `ui:notify`s
-`info` instead). Escape cancels a pending confirmation.
+performs the bulldoze (building/animal/road). On a habitat it erases the zone; the first message names the price and
+how many animals stay behind without a habitat. Undo restores the cells and the name. Escape cancels a pending confirmation.
 
 ## Select/inspect tool — how picking works
 
@@ -182,11 +210,13 @@ a bug — it is reliable and cheap, and degrades gracefully (never throws) when 
 | event | direction | payload |
 |---|---|---|
 | `tool:selected` | emits | `{tool, options}` — on every successful `activate()` |
+| `tool:preview` | emits | live quote for ui's pill, or `null` to clear it — road (see Road quote), plant, fire, wildlife |
 | `tool:applied` | emits | `{tool, detail}` — after every committed action (stroke end, road commit/bulldoze, building place/bulldoze, animal release/delete, zone stroke/fill, undo, redo) |
 | `tool:confirmRequest` | emits | `{kind, id, message}` — first Delete press on a selection |
 | `selection:changed` | emits | `{kind, id}` — `world.selection` owner |
 | `ui:notify` | emits | `{level, text}` — missing-module refusals, placement failures, confirm prompts |
 | `economy:updated` | emits (via `simulation.spend`) | `{cash, income, expenses, day, spend, reason}` — after every `spend()` |
+| `selection:clear` | consumes | ui closed the panel (X or Esc): clears `world.selection` |
 | `input:down` / `input:up` | consumes | core's raw pointer events (`{button, ground}`) |
 | `input:key` | consumes | core's raw key events (`{code, key, shift, ctrl}`) — Escape / Delete / Ctrl+Z / Ctrl+Y handled centrally, then forwarded to the active tool |
 | `tool:request` | consumes | `{tool, options}` from `ui` (toolbar cards, sidepanel Demolish/Sell/Remove) — ui's dotted names are translated to `activate()`: `terrain.raise` → `('terrain',{mode:'raise'})`, `road.gravel` → `('road',{kind:'gravel'})`, `zone.habitat`/`zone.erase` → `('zone', …)`, `building.place` → `('building', options)`, `animal.place` → `('animal', options)`, `bulldoze`/`animal.sell` with `options.id` → delete that entity (panel buttons skip the second confirm; no id → road-bulldoze mode), `select`/`null` → `deactivate()` (wired 2026-09-25 — before that nothing subscribed and every ui button was dead, critic tools round 4) |
@@ -297,8 +327,8 @@ reads within 32/255 of the direct path at night vs a 258/255 wash before; draws 
   `updateMs` 83 → **14 ms mean, 34 ms peak**. What remains: chunk rebuild/height texture/reclassify per
   edit, roads re-conforming on `terrain:modified`, and three re-uploading the full control textures
   on the render side. Coalescing brush applications across frames would divide it further.
-- **Road preview has no length/cost readout, no straight mode and no water-crossing warning** (the spec
-  asks for a cost preview and straight/curve modes). The ribbon now follows the terrain under each edge
+- **Road preview has no straight mode** (the spec asks for straight/curve modes; two points give a straight
+  road). The ribbon now follows the terrain under each edge
   (2026-09-25) instead of a flat cross-section, but still draws with depth test on.
 - **Selection marker**: sized from the building footprint (half-diagonal + 1.5 m) with a thin band for
   large radii (2026-09-25: the fixed 4 m ring sat hidden under the lodge); it follows walking animals

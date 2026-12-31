@@ -1,4 +1,6 @@
-// Shown before anything loads, and only when a saved game exists: continue one, or start a new park.
+// Shown before anything loads, and only when a saved game exists: continue one, import one, or start a new park.
+import { importSave, listSaves } from './Saves.js';
+
 const CSS = `
 #start { position: fixed; inset: 0; overflow: auto; display: grid; place-items: center; padding: 24px 16px; box-sizing: border-box; color: #eef2f6;
   background: radial-gradient(ellipse at 50% 110%, #7a4a1c 0, #33261c 34%, #0e1319 72%); font: 15px/1.45 system-ui, sans-serif; }
@@ -14,7 +16,7 @@ const CSS = `
 #start button small { color: #b3bdc7; font-size: 13px; }
 #start button.main { background: #f2b23e; border-color: #f2b23e; color: #2a1a05; }
 #start button.main small { color: #5a3b0c; }
-#start button.new { margin-top: 18px; }`;
+#start .more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }`;
 
 const money = (n) => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US');
 export const saveSummary = (r) => `Day ${r.day} · ${money(r.cash)} · ${r.animals} animals`;
@@ -29,11 +31,24 @@ export function askStart(rows, error) {
     const row = (r, i) => el('li', {}, el('button', { className: i === 0 ? 'main' : '', onclick: () => pick(r.id) },
       el('b', { textContent: i === 0 ? `Continue: ${r.name}` : r.name }),
       el('small', { textContent: `${saveSummary(r)} · ${new Date(r.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` })));
-    root.append(el('style', { textContent: CSS }), el('main', {},
-      el('h1', { textContent: 'SimSafari' }),
-      el('p', { className: error ? 'err' : '', textContent: error || 'Pick up where you left off, or start again.' }),
-      el('ul', {}, ...rows.map(row)),
-      el('button', { className: 'new', textContent: 'Start a new park', onclick: () => pick(null) })));
+    const note = el('p'), list = el('ul');
+    const say = (text, bad) => { note.textContent = text; note.className = bad ? 'err' : ''; };
+    const show = () => list.replaceChildren(...rows.map(row));
+    let busy = false;
+    const picker = el('input', { type: 'file', accept: '.safari', hidden: true, ariaLabel: 'Park file to import' });
+    picker.onchange = async () => {
+      const file = picker.files[0];
+      picker.value = '';                               // the same file can be picked again after an error
+      if (!file || busy) return;
+      busy = true; say(`Reading “${file.name}”…`);
+      try { const info = await importSave(file); rows = await listSaves(); show(); say(`Imported “${info.name}”. Choose it to play.`); list.querySelector('button').focus(); } catch (err) { say(`That did not work: ${err.message}.`, true); }
+      busy = false;
+    };
+    say(error || 'Pick up where you left off, or start again.', error); show();
+    root.append(el('style', { textContent: CSS }), el('main', {}, el('h1', { textContent: 'SimSafari' }), note, list,
+      el('div', { className: 'more' },
+        el('button', { textContent: 'Import from file', onclick: () => picker.click() }),
+        el('button', { textContent: 'Start a new park', onclick: () => pick(null) })), picker));
     document.body.append(root);
     root.querySelector('button').focus();
   });

@@ -90,6 +90,8 @@ const api = {
   /** Snapshot for the management panel: { staff:{role:{label,n,wage,refWage,need,…}}, ticketPrice, fairPrice, loans, maxLoan, interestPerDay, … }. */
   getManagement: () => sim?.getManagement() ?? null,
   /** Take one sold animal off the books (tools calls this when it removes an animal for money). */
+  /** May the animals module's hunters kill in this habitat now? Otherwise the prey gets away. */
+  mayCatch: (habitatId) => sim?.mayCatch(habitatId) ?? true,
   recordSale: (species, habitatId) => sim?.recordSale(species, habitatId),
   /** Charge (positive) or refund (negative) `amount` against cash — the public economy API other
    * modules use instead of writing world.economy.cash (docs/requests/tools.md #1). */
@@ -182,6 +184,8 @@ export default {
       sim.reconcileFromWorld();
       sim.markStart();
       const inval = () => { if (sim) sim.habitatStats.clear(); };
+      // lions caught an animal in front of the player: part of the day's hunting, not on top of it
+      ctx.events.on('animal:died', (p) => { if (p?.reason === 'killed') sim?.noteHunted(p.species, p.habitat); });
       ctx.events.on('visitor:sighting', (p) => { if (p?.species) sightings.set(p.species, (sightings.get(p.species) || 0) + 1); });
       // vegetation is seeded from the terrain biomes: reseed once the terrain exists (it may generate after
       // this init — terrain is not a declared dependency) and after a whole-world regeneration
@@ -192,7 +196,9 @@ export default {
       });
       ctx.events.on('habitat:changed', () => sim?.veg.invalidateHabitats());
       ctx.events.on('zone:changed', () => sim?.veg.invalidateHabitats());
+      for (const ev of ['building:placed', 'building:removed']) ctx.events.on(ev, () => sim?.checkGate(false)); // told at the next hour: the park may still be going up
       for (const ev of ['habitat:changed', 'zone:changed', 'road:added', 'road:removed', 'road:changed', 'building:placed', 'building:removed', 'terrain:modified']) ctx.events.on(ev, inval);
+      ctx.events.on('fire:rebuilt', ({ id }) => sim?.noteRebuilt(id));
       ctx.events.on('building:placed', () => sim?.invalidateCaches());
       ctx.log.info('simulation ready (headless)');
     } catch (err) {

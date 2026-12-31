@@ -1,5 +1,7 @@
 # animals — asset register rows for docs/ASSETS.md
 
+**Status 2026-12-30:** historical. All files below were replaced on 2026-12-23 by the vinish.dev set (including a lioness) and are no longer in `public/assets/`; `docs/ASSETS.md` is the register.
+
 Ready-to-paste rows for the files added 2026-09-25 (species-assets builder; see
 `src/modules/animals/gltfpool.js` ASSET_SPECIES). Merge into `docs/ASSETS.md` — not edited in place
 to avoid colliding with the parallel agent working there.

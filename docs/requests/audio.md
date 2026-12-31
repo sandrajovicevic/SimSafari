@@ -4,6 +4,8 @@ None of these block the module; they improve how the integrator/critic can verif
 
 ## 1. Let the screenshot tool start audio (autoplay flag)
 
+**Status 2026-12-30:** applied (`tools/screenshot.mjs:45`).
+
 **What:** add `'--autoplay-policy=no-user-gesture-required'` to `gpuArgs` in `tools/screenshot.mjs`.
 
 **Why:** without it the `AudioContext` created by `audio`'s `stage()` stays `suspended` in headless Chrome
@@ -17,6 +19,8 @@ uses the core tool.
 ```
 
 ## 2. Optional DOM capture
+
+**Status 2026-12-30:** applied as `--dom` (`tools/screenshot.mjs:94-109`).
 
 **What:** a `--dom` flag in `tools/screenshot.mjs` that uses `page.screenshot()` instead of
 `renderer.domElement.toDataURL()`.
